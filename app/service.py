@@ -361,6 +361,32 @@ class Service:
             self._commit(room, result.state)
             return result
 
+    async def _finish_no_moves(self, room_id: str) -> TurnResult:
+        """Завершить партию по отсутствию ходов. Вызывать под блокировкой."""
+        room = self.rooms.get(room_id)
+        if room is None or room.state is None:
+            return TurnResult(ok=False, error="gameOver")
+        if room.state.result is not None:
+            return TurnResult(ok=True, state=room.state)
+
+        from contracts.contracts import GameResult
+
+        score = room.state.score2
+        if score.B > score.R:
+            winner: Color | str = "B"
+        elif score.R > score.B:
+            winner = "R"
+        else:
+            winner = "draw"
+        state = replace(
+            room.state,
+            result=GameResult(reason="noMoves", winner=winner, score2=score),
+            deadline_ms=None,
+            revision=room.state.revision + 1,
+        )
+        self._commit(room, state)
+        return TurnResult(ok=True, state=state)
+
     async def expire_if_needed(self, room_id: str, now_ms: int) -> GameState | None:
         """Передать ход, если время вышло. None — ничего не изменилось."""
         async with self._lock(room_id):
@@ -570,7 +596,10 @@ class Service:
             print(f"[app] исключение в find_legal_turn: {exc}")
             return TurnResult(ok=False, error="internalError")
         if legal.kind == "none":
-            return TurnResult(ok=False, error="gameOver")
+            # Ходов нет — надо ЗАФИКСИРОВАТЬ конец партии, а не просто
+            # вернуть ошибку. Иначе комната остаётся активной с result=None,
+            # таймер продолжает тикать, и партия висит вечно.
+            return await self._finish_no_moves(room_id)
 
         try:
             turn = await asyncio.to_thread(
