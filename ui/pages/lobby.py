@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from nicegui import ui
 
 from contracts.contracts import GameService, GameSettings, Player
@@ -276,6 +278,22 @@ def _room_row(service: GameService, player: Player, r) -> None:
 
 # ─────────────────────────── история ───────────────────────────
 
+def _when(started_ms: int, ended_ms: int) -> str:
+    """Когда играли: дата и время начала, плюс длительность.
+
+    Часть 5.3 требует «когда, кто, с кем и с каким результатом». Время
+    в HistoryEntry хранится как unix ms; 0 значит «не записано».
+    """
+    if not started_ms:
+        return "—"
+    started = datetime.fromtimestamp(started_ms / 1000)
+    text = started.strftime("%d.%m %H:%M")
+    if ended_ms and ended_ms > started_ms:
+        minutes = int((ended_ms - started_ms) / 60000)
+        text += f" · {minutes} мин" if minutes else " · <1 мин"
+    return text
+
+
 def _history(service: GameService) -> None:
     with ui.element("div").classes("hb-section-head"):
         with ui.element("div"):
@@ -289,7 +307,7 @@ def _history(service: GameService) -> None:
         return
 
     columns = [
-        {"name": "id", "label": "Партия", "field": "id", "align": "left"},
+        {"name": "when", "label": "Когда", "field": "when", "align": "left"},
         {"name": "players", "label": "Игроки", "field": "players", "align": "left"},
         {"name": "score", "label": "Счёт", "field": "score", "align": "center"},
         {"name": "winner", "label": "Итог", "field": "winner", "align": "center"},
@@ -302,6 +320,7 @@ def _history(service: GameService) -> None:
         w = g.result.winner
         rows.append({
             "id": g.game_id,
+            "when": _when(g.started_at_ms, g.ended_at_ms),
             "players": f"{b.name if b else '—'} / {r.name if r else '—'}",
             "score": f"{g.result.score2.B / 2:.1f} : {g.result.score2.R / 2:.1f}",
             "winner": "ничья" if w == "draw" else ("чёрные" if w == "B" else "красные"),

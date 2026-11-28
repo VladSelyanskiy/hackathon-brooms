@@ -216,10 +216,11 @@ class Service:
             return None
 
         first = self._pick_first(room.settings)
-        colors: dict[Color, Player | None] = (
-            {"B": room.host, "R": guest} if first == "B"
-            else {"B": guest, "R": room.host}
-        )
+        # Цвета фиксированы (host — чёрные), а first — случайно выбранный ЦВЕТ
+        # первого хода. Раньше цвета назначались по first, поэтому host всегда
+        # получал цвет первого хода и всегда ходил первым: часть 3.2 требует
+        # случайного выбора игрока, а не цвета.
+        colors: dict[Color, Player | None] = {"B": room.host, "R": guest}
         rng = random.Random(room_id)
         gems = self._sample_gems(room.settings, rng)
         state = self.core.new_game(
@@ -395,13 +396,24 @@ class Service:
             self._commit(room, result.state)
             return result
 
-    async def _finish_no_moves(self, room_id: str) -> TurnResult:
-        """Завершить партию по отсутствию ходов. Вызывать под блокировкой."""
+    async def _finish_no_moves(
+        self, room_id: str, expected_revision: int | None = None
+    ) -> TurnResult:
+        """Завершить партию по отсутствию ходов. Вызывать под блокировкой.
+
+        expected_revision — снимок, по которому решалось «ходов нет». Пока
+        ИИ думал, состояние могло уехать: таймер передал ход, соперник
+        сходил. Без сверки старый результат «none» закрывал НОВОЕ состояние,
+        в котором ход есть. Это БАГ 5 из HANDOFF.
+        """
         room = self.rooms.get(room_id)
         if room is None or room.state is None:
             return TurnResult(ok=False, error="gameOver")
         if room.state.result is not None:
             return TurnResult(ok=True, state=room.state)
+        if expected_revision is not None and room.state.revision != expected_revision:
+            # состояние изменилось — решение о конце больше не действительно
+            return TurnResult(ok=False, error="staleRevision")
 
         from contracts.contracts import GameResult
 
@@ -672,7 +684,8 @@ class Service:
             # Ходов нет — надо ЗАФИКСИРОВАТЬ конец партии, а не просто
             # вернуть ошибку. Иначе комната остаётся активной с result=None,
             # таймер продолжает тикать, и партия висит вечно.
-            return await self._finish_no_moves(room_id)
+            # revision снимка: если состояние уехало, конец не фиксируем.
+            return await self._finish_no_moves(room_id, snapshot.revision)
 
         try:
             turn = await asyncio.to_thread(
@@ -683,7 +696,7 @@ class Service:
             # а не сбой. Отличаем по имени класса, чтобы не тянуть
             # зависимость app -> ai.
             if type(exc).__name__ == "NoMovesAvailable":
-                return await self._finish_no_moves(room_id)
+                return await self._finish_no_moves(room_id, snapshot.revision)
             print(f"[app] исключение в ИИ: {exc}")
             return TurnResult(ok=False, error="internalError")
 
@@ -694,6 +707,14 @@ class Service:
                 return TurnResult(ok=False, error="gameOver")
             if room.state.revision != snapshot.revision:
                 return TurnResult(ok=False, error="staleRevision")
+            # Одинаковая revision не значит, что дедлайн не истёк: ИИ мог
+            # думать дольше лимита, а серверный тик ещё не сработал. Без этой
+            # проверки бот ходил после дедлайна (БАГ 6 из HANDOFF).
+            room = self._expire_locked(room)
+            if room.state.revision != snapshot.revision:
+                return TurnResult(ok=False, error="staleRevision")
+            if room.state.result is not None:
+                return TurnResult(ok=False, error="gameOver")
             result = self._guard(
                 self.core.apply_turn, room.state, color, turn, self.now()
             )

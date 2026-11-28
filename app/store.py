@@ -178,6 +178,10 @@ class Store:
         if len(players) != 2:
             return False
         if any(g["entry"]["gameId"] == room.id for g in self._games):
+            # Партия уже в списке, но файл мог не записаться в прошлый раз
+            # (OSError при _flush). Тогда сервис повторит сохранение, и молча
+            # вернуть False значит потерять партию навсегда. Перезаписываем.
+            self._flush()
             return False
 
         assert room.state.result is not None
