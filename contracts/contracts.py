@@ -604,6 +604,14 @@ class GameService(Protocol):
         """Ответить на предложение. Отвечать может ТОЛЬКО соперник автора."""
         ...
 
+    async def resign(self, room_id: str, actor_id: str, expected_revision: int) -> TurnResult:
+        """Сдаться: завершить партию сразу, без подтверждения соперника.
+
+        Нужно там, где подтверждать некому — против компьютера. В игре двух
+        людей используется offer_end/answer_end (часть 3.3).
+        """
+        ...
+
     # --- режим против компьютера, часть 4 ---
     async def set_ai_level(
         self, room_id: str, color: Color, level: Level | None

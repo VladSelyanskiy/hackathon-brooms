@@ -361,6 +361,32 @@ class Service:
             self._commit(room, result.state)
             return result
 
+    async def _finish_no_moves(self, room_id: str) -> TurnResult:
+        """Завершить партию по отсутствию ходов. Вызывать под блокировкой."""
+        room = self.rooms.get(room_id)
+        if room is None or room.state is None:
+            return TurnResult(ok=False, error="gameOver")
+        if room.state.result is not None:
+            return TurnResult(ok=True, state=room.state)
+
+        from contracts.contracts import GameResult
+
+        score = room.state.score2
+        if score.B > score.R:
+            winner: Color | str = "B"
+        elif score.R > score.B:
+            winner = "R"
+        else:
+            winner = "draw"
+        state = replace(
+            room.state,
+            result=GameResult(reason="noMoves", winner=winner, score2=score),
+            deadline_ms=None,
+            revision=room.state.revision + 1,
+        )
+        self._commit(room, state)
+        return TurnResult(ok=True, state=state)
+
     async def expire_if_needed(self, room_id: str, now_ms: int) -> GameState | None:
         """Передать ход, если время вышло. None — ничего не изменилось."""
         async with self._lock(room_id):
@@ -515,6 +541,45 @@ class Service:
             self._commit(room, state)
             return TurnResult(ok=True, state=state)
 
+    async def resign(self, room_id: str, actor_id: str, expected_revision: int) -> TurnResult:
+        """Сдаться. Завершает партию сразу, без подтверждения соперника.
+
+        Нужно для партии против компьютера: подтвердить согласие там некому,
+        а часть 2.6 требует возможность закончить досрочно в любом режиме.
+        В сетевой игре с человеком используется offer_end/answer_end.
+        """
+        async with self._lock(room_id):
+            room = self.rooms.get(room_id)
+            if room is None or room.state is None:
+                return TurnResult(ok=False, error="gameOver")
+            room = self._expire_locked(room)
+            if room.state.result is not None:
+                return TurnResult(ok=False, error="gameOver")
+            color = self._color_of(room, actor_id)
+            if color is None:
+                return TurnResult(ok=False, error="wrongActor")
+            if expected_revision != room.state.revision:
+                return TurnResult(ok=False, error="staleRevision")
+
+            from contracts.contracts import GameResult
+
+            score = room.state.score2
+            if score.B > score.R:
+                winner: Color | str = "B"
+            elif score.R > score.B:
+                winner = "R"
+            else:
+                winner = "draw"
+            state = replace(
+                room.state,
+                end_offer=None,
+                result=GameResult(reason="agreement", winner=winner, score2=score),
+                deadline_ms=None,
+                revision=room.state.revision + 1,
+            )
+            self._commit(room, state)
+            return TurnResult(ok=True, state=state)
+
     # ──────────────── игра против компьютера (часть 4) ────────────────
 
     async def set_ai_level(
@@ -570,13 +635,21 @@ class Service:
             print(f"[app] исключение в find_legal_turn: {exc}")
             return TurnResult(ok=False, error="internalError")
         if legal.kind == "none":
-            return TurnResult(ok=False, error="gameOver")
+            # Ходов нет — надо ЗАФИКСИРОВАТЬ конец партии, а не просто
+            # вернуть ошибку. Иначе комната остаётся активной с result=None,
+            # таймер продолжает тикать, и партия висит вечно.
+            return await self._finish_no_moves(room_id)
 
         try:
             turn = await asyncio.to_thread(
                 self.ai.choose_turn, snapshot, color, level
             )
         except Exception as exc:  # noqa: BLE001
+            # ИИ может обнаружить, что ходов нет — это конец партии,
+            # а не сбой. Отличаем по имени класса, чтобы не тянуть
+            # зависимость app -> ai.
+            if type(exc).__name__ == "NoMovesAvailable":
+                return await self._finish_no_moves(room_id)
             print(f"[app] исключение в ИИ: {exc}")
             return TurnResult(ok=False, error="internalError")
 

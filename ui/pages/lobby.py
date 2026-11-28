@@ -13,10 +13,11 @@ from ui.state import actor_for_join, get_current_player, set_actor_id, set_playe
 def render_lobby_page(service: GameService) -> None:
     player = get_current_player()
 
-    def rename(value: str) -> None:
+    def rename(value: str, notify: bool = True) -> None:
         nonlocal player
         player = set_player_name(value)
-        ui.notify(f"Имя сохранено: {player.name}", type="positive")
+        if notify:
+            ui.notify(f"Имя сохранено: {player.name}", type="positive")
 
     with page(player, on_name_change=rename):
         _hero(service)

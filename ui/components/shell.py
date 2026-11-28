@@ -39,7 +39,10 @@ def topbar(player: Player, *, on_name_change=None, back_to: str | None = None) -
             name = ui.input(value=player.name).props("dense borderless dark") \
                 .classes("hb-name-field").style("width:150px")
             if on_name_change is not None:
-                name.on("change", lambda e: on_name_change(e.value))
+                # Сохраняем на каждый ввод (дёшево), но не уведомляем:
+                # иначе на слово «Анна» прилетает четыре тоста.
+                name.on_value_change(lambda e: on_name_change(e.value, notify=False))
+                name.on("blur", lambda e: on_name_change(e.value, notify=True))
 
 
 @contextmanager

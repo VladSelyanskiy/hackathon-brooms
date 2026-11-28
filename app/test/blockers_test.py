@@ -204,10 +204,17 @@ class NoMovesCore:
         return ExpiryResult(state=state, expired=False)
 
 
-def test_demo_stops_when_no_moves() -> None:
+def test_demo_finishes_when_no_moves() -> None:
+    """Ходов нет — партия должна ЗАВЕРШИТЬСЯ, а не висеть с result=None.
+
+    Раньше play_ai_turn возвращал gameOver и не фиксировал результат:
+    комната оставалась активной, таймер тикал, игра висела вечно.
+    """
     s = Service(core=NoMovesCore(), now=lambda: 0, random_source=lambda: 0.0)
     room = asyncio.run(s.start_demo("easy", "easy", GameSettings(size=4)))
     assert room.state is not None
     res = asyncio.run(s.play_ai_turn(room.id, room.state.turn))
-    assert not res.ok
-    assert res.error == "gameOver"
+    assert res.ok, res.error
+    assert res.state is not None
+    assert res.state.result is not None
+    assert res.state.result.reason == "noMoves"

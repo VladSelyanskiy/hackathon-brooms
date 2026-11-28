@@ -246,12 +246,14 @@ class _Game:
                     .props("label-always color=primary").classes("w-full")
             self.demo_speed = 700
 
-            # Досрочное завершение есть только там, где есть второй человек.
+            # Досрочное завершение: часть 2.6 и 3.3 задания.
+            # В сети и локально — предложение с подтверждением соперника,
+            # против компьютера — сразу сдача (ИИ подтвердить не может).
             self.offer_btn = ui.button(
-                "Предложить завершение", icon="handshake",
-                on_click=self._offer,
+                "Сдаться" if self.room.mode == "vs_ai" else "Предложить завершение",
+                icon="handshake", on_click=self._offer,
             ).props("flat no-caps dense").classes("hb-btn hb-btn-ghost w-full")
-            self.offer_btn.set_visibility(self.room.mode in ("local", "network"))
+            self.offer_btn.set_visibility(self.room.mode != "demo")
 
     def _current_ai_level(self) -> str:
         for level in self.room.ai_levels.values():
@@ -592,14 +594,44 @@ class _Game:
         self.sync()
 
     async def _offer(self) -> None:
+        """Предложить завершение. По заданию это вправе любой участник,
+        независимо от того, чей сейчас ход."""
+        state = self.room.state
+        if state is None or state.result is not None:
+            return
+
+        # против компьютера подтверждать некому — сразу завершаем
+        if self.room.mode == "vs_ai":
+            await self._resign()
+            return
+
+        actor = self._my_actor()
+        if actor is None:
+            ui.notify("Вы не участник этой партии", type="warning")
+            return
+        result = await self.service.offer_end(self.room_id, actor, state.revision)
+        if not result.ok:
+            ui.notify(_error_text(result.error), type="warning")
+        self.sync()
+
+    def _my_actor(self) -> str | None:
+        """actor_id этой вкладки в текущей комнате, любой из моих цветов."""
+        for color in self.my_colors():
+            actor = self.actor_for(color)
+            if actor is not None:
+                return actor
+        return None
+
+    async def _resign(self) -> None:
+        """Сдаться в партии против компьютера: сервер завершает сразу."""
         state = self.room.state
         if state is None:
             return
-        actor = self.actor_for(state.turn)
+        actor = self._my_actor()
         if actor is None:
-            ui.notify("Предложить может только игрок, чей сейчас ход", type="warning")
+            ui.notify("Вы не участник этой партии", type="warning")
             return
-        result = await self.service.offer_end(self.room_id, actor, state.revision)
+        result = await self.service.resign(self.room_id, actor, state.revision)
         if not result.ok:
             ui.notify(_error_text(result.error), type="warning")
         self.sync()
