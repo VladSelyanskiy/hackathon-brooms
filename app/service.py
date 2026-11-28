@@ -272,6 +272,40 @@ class Service:
     def get_room(self, room_id: str) -> Room | None:
         return self.rooms.get(room_id)
 
+    def resume(self, room_id: str, actor_id: str) -> Room | None:
+        """Вернуть комнату, если этот игрок в ней участвует.
+
+        Нужно после обновления страницы: комната живёт в памяти сервера,
+        но UI после F5 открывает лобби и теряет её. С room_id и actor_id
+        (оба лежат в browser storage) игрок возвращается в свою партию.
+
+        None — комнаты нет, партия удалена или actor_id не участник.
+        Проверка участника обязательна: иначе зная room_id можно
+        подсмотреть чужую партию.
+        """
+        room = self.rooms.get(room_id)
+        if room is None:
+            return None
+        if self._color_of(room, actor_id) is None:
+            return None
+        return room
+
+    def my_rooms(self, actor_id: str) -> list[Room]:
+        """Незавершённые партии этого игрока, новые первыми.
+
+        UI показывает их как «вернуться в партию» после перезагрузки.
+        Завершённые не отдаём: они уже в истории.
+        """
+        found = [
+            room
+            for room in self.rooms.values()
+            if room.state is not None
+            and room.state.result is None
+            and self._color_of(room, actor_id) is not None
+        ]
+        found.sort(key=lambda r: r.state.revision if r.state else 0, reverse=True)
+        return found
+
     def cleanup_finished(self, keep_ms: int = 600_000) -> int:
         """Удалить давно завершённые комнаты из памяти.
 
