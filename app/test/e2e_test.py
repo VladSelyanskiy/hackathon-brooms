@@ -30,8 +30,8 @@ def env(tmp_path: Path):
 def start_network(svc: Service):
     a = player_from_token("a" * 64, "Alpha")
     b = player_from_token("b" * 64, "Beta")
-    room = svc.create_room(a, GameSettings(size=6))
-    joined = svc.join_room(room.id, b)
+    room = asyncio.run(svc.create_room(a, GameSettings(size=6)))
+    joined = asyncio.run(svc.join_room(room.id, b))
     assert joined is not None and joined.state is not None
     return joined
 
@@ -148,8 +148,8 @@ def test_timer_expiry_recorded_as_frame(env) -> None:
     svc, store, now = env
     a = player_from_token("a" * 64, "Alpha")
     b = player_from_token("b" * 64, "Beta")
-    room = svc.create_room(a, GameSettings(size=6, turn_limit_ms=100))
-    joined = svc.join_room(room.id, b)
+    room = asyncio.run(svc.create_room(a, GameSettings(size=6, turn_limit_ms=100)))
+    joined = asyncio.run(svc.join_room(room.id, b))
     assert joined is not None
 
     now[0] += 500

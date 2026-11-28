@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import json
 
 from app.serialize import state_from, state_to, turn_from, turn_to
@@ -25,7 +27,7 @@ def fresh_state():
     from app.players import player_from_token
     a = player_from_token("a" * 64, "A")
     b = player_from_token("b" * 64, "B")
-    room = svc.start_local(a, b, GameSettings(size=6, gems_count=2, turn_limit_ms=300))
+    room = asyncio.run(svc.start_local(a, b, GameSettings(size=6, gems_count=2, turn_limit_ms=300)))
     assert room.state is not None
     return room.state
 

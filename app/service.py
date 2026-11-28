@@ -156,7 +156,7 @@ class Service:
 
     # ──────────────────── старт четырёх режимов ───────────────────────
 
-    def start_local(
+    async def start_local(
         self, first: Player, second: Player, settings: GameSettings
     ) -> Room:
         """Часть 2. Два человека за одним компьютером.
@@ -174,7 +174,7 @@ class Service:
             {"B": first_p, "R": second_p}, {"B": None, "R": None},
         )
 
-    def create_room(self, host: Player, settings: GameSettings) -> Room:
+    async def create_room(self, host: Player, settings: GameSettings) -> Room:
         """Часть 3.1. Сетевая игра, ждём второго. Партия ещё не начата."""
         self._validate_settings(settings)
         room_id = self._next_id()
@@ -186,7 +186,7 @@ class Service:
         self._locks[room_id] = asyncio.Lock()
         return room
 
-    def join_room(self, room_id: str, guest: Player) -> Room | None:
+    async def join_room(self, room_id: str, guest: Player) -> Room | None:
         """Часть 3.1. Занять второе место. None — места нет или комнаты нет."""
         room = self.rooms.get(room_id)
         if room is None or room.mode != "network" or room.state is not None:
@@ -217,7 +217,7 @@ class Service:
         self._frames[room_id] = [state]
         return started
 
-    def start_vs_ai(
+    async def start_vs_ai(
         self, human: Player, human_color: Color, level: Level, settings: GameSettings
     ) -> Room:
         """Часть 4. Человек против компьютера."""
@@ -227,7 +227,7 @@ class Service:
         ai_levels: dict[Color, Level | None] = {human_color: None, ai_color: level}
         return self._start("vs_ai", settings, human, None, colors, ai_levels)
 
-    def start_demo(
+    async def start_demo(
         self, black_level: Level, red_level: Level, settings: GameSettings
     ) -> Room:
         """Часть 5.6. Компьютер сам с собой."""

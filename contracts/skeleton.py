@@ -126,11 +126,11 @@ class ServiceStub:
         self.rooms[rid] = room
         return room
 
-    def start_local(self, first_p, second_p, settings):
+    def __ASYNC__start_local(self, first_p, second_p, settings):
         return self._new_room("local", settings, first_p, second_p,
                               {"B": None, "R": None})
 
-    def create_room(self, host, settings):
+    def __ASYNC__create_room(self, host, settings):
         self.counter += 1
         rid = f"room{self.counter}"
         room = Room(id=rid, mode="network", host=host, guest=None, settings=settings,
@@ -138,7 +138,7 @@ class ServiceStub:
         self.rooms[rid] = room
         return room
 
-    def join_room(self, room_id, guest):
+    def __ASYNC__join_room(self, room_id, guest):
         room = self.rooms.get(room_id)
         if room is None or room.guest is not None:
             return None
@@ -146,7 +146,7 @@ class ServiceStub:
         return self._new_room("network", room.settings, room.host, guest,
                               {"B": None, "R": None})
 
-    def start_vs_ai(self, human, human_color, level, settings):
+    def __ASYNC__start_vs_ai(self, human, human_color, level, settings):
         ai_color = "R" if human_color == "B" else "B"
         ai_levels = {human_color: None, ai_color: level}
         # Первым ходит человек, если не задано иное
@@ -161,7 +161,7 @@ class ServiceStub:
         self.rooms[room.id] = room
         return room
 
-    def start_demo(self, black_level, red_level, settings):
+    def __ASYNC__start_demo(self, black_level, red_level, settings):
         bot = Player(id="bot" * 21 + "b", name="Computer")
         room = self._new_room("demo", settings, bot, bot,
                               {"B": black_level, "R": red_level})

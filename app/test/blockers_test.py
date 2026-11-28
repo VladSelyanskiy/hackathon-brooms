@@ -31,14 +31,14 @@ def test_invalid_size_rejected(size: int) -> None:
     s = svc()
     a, b = player_from_token(A, "A"), player_from_token(B, "B")
     with pytest.raises(ValueError, match="размер поля"):
-        s.start_local(a, b, GameSettings(size=size))
+        asyncio.run(s.start_local(a, b, GameSettings(size=size)))
 
 
 @pytest.mark.parametrize("size", [4, 10, 20])
 def test_valid_size_accepted(size: int) -> None:
     s = svc()
     a, b = player_from_token(A, "A"), player_from_token(B, "B")
-    room = s.start_local(a, b, GameSettings(size=size))
+    room = asyncio.run(s.start_local(a, b, GameSettings(size=size)))
     assert room.state is not None
     assert room.state.size == size
 
@@ -46,21 +46,21 @@ def test_valid_size_accepted(size: int) -> None:
 def test_invalid_size_rejected_in_network_room() -> None:
     s = svc()
     with pytest.raises(ValueError, match="размер поля"):
-        s.create_room(player_from_token(A, "A"), GameSettings(size=3))
+        asyncio.run(s.create_room(player_from_token(A, "A"), GameSettings(size=3)))
 
 
 def test_negative_turn_limit_rejected() -> None:
     s = svc()
     a, b = player_from_token(A, "A"), player_from_token(B, "B")
     with pytest.raises(ValueError, match="время на ход"):
-        s.start_local(a, b, GameSettings(size=6, turn_limit_ms=-100))
+        asyncio.run(s.start_local(a, b, GameSettings(size=6, turn_limit_ms=-100)))
 
 
 def test_too_many_gems_rejected() -> None:
     s = svc()
     a, b = player_from_token(A, "A"), player_from_token(B, "B")
     with pytest.raises(ValueError, match="кладов"):
-        s.start_local(a, b, GameSettings(size=4, gems_count=100))
+        asyncio.run(s.start_local(a, b, GameSettings(size=4, gems_count=100)))
 
 
 # ── Блокер 4: локальная игра ломалась при одинаковом Player.id ───────
@@ -69,7 +69,7 @@ def test_local_game_same_player_id_both_colors_playable() -> None:
     """Два человека в одной браузерной сессии должны оба мочь ходить."""
     s = svc()
     same = player_from_token(A, "Один")
-    room = s.start_local(same, same, GameSettings(size=6))
+    room = asyncio.run(s.start_local(same, same, GameSettings(size=6)))
     assert room.state is not None
 
     # Цвета должны различаться по id
@@ -94,8 +94,8 @@ def test_local_game_same_player_id_both_colors_playable() -> None:
 def test_turn_rejected_while_offer_pending() -> None:
     s = svc()
     a, b = player_from_token(A, "A"), player_from_token(B, "B")
-    room = s.create_room(a, GameSettings(size=6))
-    joined = s.join_room(room.id, b)
+    room = asyncio.run(s.create_room(a, GameSettings(size=6)))
+    joined = asyncio.run(s.join_room(room.id, b))
     assert joined is not None and joined.state is not None
 
     actor = joined.colors[joined.state.turn]
@@ -127,7 +127,7 @@ def test_slow_ai_does_not_block_event_loop() -> None:
     """Таймер должен тикать, пока ИИ думает."""
     s = Service(now=lambda: 1_000_000, random_source=lambda: 0.0, ai=SlowAi())
     human = player_from_token(A, "Human")
-    room = s.start_vs_ai(human, "B", "hard", GameSettings(size=8))
+    room = asyncio.run(s.start_vs_ai(human, "B", "hard", GameSettings(size=8)))
     assert room.state is not None
 
     # Человек сходил, теперь очередь ИИ
@@ -206,7 +206,7 @@ class NoMovesCore:
 
 def test_demo_stops_when_no_moves() -> None:
     s = Service(core=NoMovesCore(), now=lambda: 0, random_source=lambda: 0.0)
-    room = s.start_demo("easy", "easy", GameSettings(size=4))
+    room = asyncio.run(s.start_demo("easy", "easy", GameSettings(size=4)))
     assert room.state is not None
     res = asyncio.run(s.play_ai_turn(room.id, room.state.turn))
     assert not res.ok

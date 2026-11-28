@@ -36,7 +36,7 @@ def player(token: str, name: str):
 
 def test_local_game_starts_immediately(svc: Service) -> None:
     a, b = player(HOST, "Arseniy"), player(GUEST, "Grisha")
-    room = svc.start_local(a, b, GameSettings(size=10, gems_count=3))
+    room = asyncio.run(svc.start_local(a, b, GameSettings(size=10, gems_count=3)))
 
     assert room.state is not None
     assert room.mode == "local"
@@ -47,7 +47,7 @@ def test_local_game_starts_immediately(svc: Service) -> None:
 
 def test_local_game_not_in_lobby(svc: Service) -> None:
     a, b = player(HOST, "A"), player(GUEST, "B")
-    svc.start_local(a, b, GameSettings(size=6))
+    asyncio.run(svc.start_local(a, b, GameSettings(size=6)))
     assert svc.list_rooms() == []
 
 
@@ -55,12 +55,12 @@ def test_local_game_not_in_lobby(svc: Service) -> None:
 
 def test_network_room_waits_then_starts(svc: Service) -> None:
     a, b = player(HOST, "A"), player(GUEST, "B")
-    room = svc.create_room(a, GameSettings(size=10))
+    room = asyncio.run(svc.create_room(a, GameSettings(size=10)))
 
     assert room.state is None
     assert len(svc.list_rooms()) == 1
 
-    joined = svc.join_room(room.id, b)
+    joined = asyncio.run(svc.join_room(room.id, b))
     assert joined is not None
     assert joined.state is not None
     assert svc.list_rooms() == []
@@ -69,15 +69,15 @@ def test_network_room_waits_then_starts(svc: Service) -> None:
 
 def test_third_player_rejected(svc: Service) -> None:
     a, b, c = player(HOST, "A"), player(GUEST, "B"), player(THIRD, "C")
-    room = svc.create_room(a, GameSettings(size=8))
-    assert svc.join_room(room.id, b) is not None
-    assert svc.join_room(room.id, c) is None
+    room = asyncio.run(svc.create_room(a, GameSettings(size=8)))
+    assert asyncio.run(svc.join_room(room.id, b)) is not None
+    assert asyncio.run(svc.join_room(room.id, c)) is None
 
 
 def test_host_cannot_join_own_room(svc: Service) -> None:
     a = player(HOST, "A")
-    room = svc.create_room(a, GameSettings(size=8))
-    assert svc.join_room(room.id, a) is None
+    room = asyncio.run(svc.create_room(a, GameSettings(size=8)))
+    assert asyncio.run(svc.join_room(room.id, a)) is None
 
 
 def test_first_player_is_random(svc: Service) -> None:
@@ -86,8 +86,8 @@ def test_first_player_is_random(svc: Service) -> None:
     seen: set[str] = set()
     for seed in (0.1, 0.9):
         s = Service(now=lambda: 0, random_source=lambda v=seed: v)
-        room = s.create_room(a, GameSettings(size=6))
-        joined = s.join_room(room.id, b)
+        room = asyncio.run(s.create_room(a, GameSettings(size=6)))
+        joined = asyncio.run(s.join_room(room.id, b))
         assert joined is not None and joined.state is not None
         seen.add(joined.state.turn)
     assert seen == {"B", "R"}, "оба цвета должны встречаться как первый"
@@ -97,8 +97,8 @@ def test_first_player_is_random(svc: Service) -> None:
 
 def _started(svc: Service):
     a, b = player(HOST, "A"), player(GUEST, "B")
-    room = svc.create_room(a, GameSettings(size=10))
-    joined = svc.join_room(room.id, b)
+    room = asyncio.run(svc.create_room(a, GameSettings(size=10)))
+    joined = asyncio.run(svc.join_room(room.id, b))
     assert joined is not None and joined.state is not None
     return joined
 
@@ -187,7 +187,7 @@ def test_timer_stored_and_expires() -> None:
     now = [1_000_000]
     svc = Service(now=lambda: now[0], random_source=lambda: 0.0)
     a, b = player(HOST, "A"), player(GUEST, "B")
-    room = svc.start_local(a, b, GameSettings(size=6, turn_limit_ms=500))
+    room = asyncio.run(svc.start_local(a, b, GameSettings(size=6, turn_limit_ms=500)))
 
     assert room.state is not None
     assert room.state.turn_limit_ms == 500
@@ -208,7 +208,7 @@ def test_expire_happens_once() -> None:
     now = [1_000_000]
     svc = Service(now=lambda: now[0], random_source=lambda: 0.0)
     a, b = player(HOST, "A"), player(GUEST, "B")
-    room = svc.start_local(a, b, GameSettings(size=6, turn_limit_ms=100))
+    room = asyncio.run(svc.start_local(a, b, GameSettings(size=6, turn_limit_ms=100)))
 
     now[0] = 1_000_200
     first = asyncio.run(svc.expire_if_needed(room.id, now[0]))
@@ -222,7 +222,7 @@ def test_expired_turn_checked_before_move() -> None:
     now = [1_000_000]
     svc = Service(now=lambda: now[0], random_source=lambda: 0.0)
     a, b = player(HOST, "A"), player(GUEST, "B")
-    room = svc.start_local(a, b, GameSettings(size=6, turn_limit_ms=100))
+    room = asyncio.run(svc.start_local(a, b, GameSettings(size=6, turn_limit_ms=100)))
     assert room.state is not None
 
     now[0] = 1_000_500  # время истекло
@@ -298,7 +298,7 @@ def test_decline_clears_offer(svc: Service) -> None:
 
 def test_vs_ai_setup_and_turn(svc: Service) -> None:
     human = player(HOST, "Human")
-    room = svc.start_vs_ai(human, "B", "hard", GameSettings(size=8))
+    room = asyncio.run(svc.start_vs_ai(human, "B", "hard", GameSettings(size=8)))
 
     assert room.ai_levels["R"] == "hard"
     assert room.ai_levels["B"] is None
@@ -322,7 +322,7 @@ def test_vs_ai_setup_and_turn(svc: Service) -> None:
 
 def test_ai_level_switchable_midgame(svc: Service) -> None:
     human = player(HOST, "Human")
-    room = svc.start_vs_ai(human, "B", "hard", GameSettings(size=8))
+    room = asyncio.run(svc.start_vs_ai(human, "B", "hard", GameSettings(size=8)))
     asyncio.run(svc.set_ai_level(room.id, "R", "easy"))
     assert svc.get_room(room.id).ai_levels["R"] == "easy"
     asyncio.run(svc.set_ai_level(room.id, "R", None))
@@ -332,7 +332,7 @@ def test_ai_level_switchable_midgame(svc: Service) -> None:
 # ─────────────────────── часть 5.6: деморежим ────────────────────────
 
 def test_demo_both_sides_ai(svc: Service) -> None:
-    room = svc.start_demo("easy", "hard", GameSettings(size=6))
+    room = asyncio.run(svc.start_demo("easy", "hard", GameSettings(size=6)))
     assert room.ai_levels == {"B": "easy", "R": "hard"}
     assert room.colors == {"B": None, "R": None}
     assert room.state is not None
@@ -342,7 +342,7 @@ def test_demo_both_sides_ai(svc: Service) -> None:
 
 
 def test_demo_plays_several_turns(svc: Service) -> None:
-    room = svc.start_demo("easy", "easy", GameSettings(size=4))
+    room = asyncio.run(svc.start_demo("easy", "easy", GameSettings(size=4)))
     for _ in range(5):
         current = svc.get_room(room.id)
         assert current is not None and current.state is not None

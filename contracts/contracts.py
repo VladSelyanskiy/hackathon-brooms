@@ -519,7 +519,7 @@ class GameService(Protocol):
     """
 
     # --- старт четырёх режимов. Ровно один метод на режим ---
-    def start_local(self, first: Player, second: Player, settings: GameSettings) -> Room:
+    async def start_local(self, first: Player, second: Player, settings: GameSettings) -> Room:
         """Часть 2. Два человека за одним компьютером.
 
         Партия начинается сразу, оба цвета управляются из одной вкладки.
@@ -527,14 +527,14 @@ class GameService(Protocol):
         """
         ...
 
-    def create_room(self, host: Player, settings: GameSettings) -> Room:
+    async def create_room(self, host: Player, settings: GameSettings) -> Room:
         """Часть 3.1. Создать сетевую игру, ждать второго.
 
         Партия не начата (state=None), комната видна в list_rooms().
         """
         ...
 
-    def join_room(self, room_id: str, guest: Player) -> Room | None:
+    async def join_room(self, room_id: str, guest: Player) -> Room | None:
         """Часть 3.1. Занять второе место. None — места нет или комнаты нет.
 
         Здесь же назначаются цвета (случайно, если settings.first is None)
@@ -542,13 +542,13 @@ class GameService(Protocol):
         """
         ...
 
-    def start_vs_ai(
+    async def start_vs_ai(
         self, human: Player, human_color: Color, level: Level, settings: GameSettings
     ) -> Room:
         """Часть 4. Человек против компьютера. Партия начинается сразу."""
         ...
 
-    def start_demo(
+    async def start_demo(
         self, black_level: Level, red_level: Level, settings: GameSettings
     ) -> Room:
         """Часть 5.6. Компьютер сам с собой, разные стратегии за цвета."""

@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -32,8 +34,8 @@ def finished_room(svc: Service, winner: str = "alpha"):
     """
     a = Player(id="a" * 64, name="Alpha")
     b = Player(id="b" * 64, name="Beta")
-    room = svc.create_room(a, GameSettings(size=6))
-    joined = svc.join_room(room.id, b)
+    room = asyncio.run(svc.create_room(a, GameSettings(size=6)))
+    joined = asyncio.run(svc.join_room(room.id, b))
     assert joined is not None and joined.state is not None
 
     alpha_color = next(c for c, p in joined.colors.items() if p and p.id == a.id)
@@ -87,13 +89,13 @@ def test_local_and_demo_not_saved(tmp_store: Store) -> None:
     a = Player(id="a" * 64, name="A")
     b = Player(id="b" * 64, name="B")
 
-    local = svc.start_local(a, b, GameSettings(size=6))
+    local = asyncio.run(svc.start_local(a, b, GameSettings(size=6)))
     assert local.state is not None
     result = GameResult(reason="agreement", winner="B", score2=Score(B=2, R=0))
     local = replace(local, state=replace(local.state, result=result))
     assert tmp_store.save_finished(local) is False
 
-    demo = svc.start_demo("easy", "easy", GameSettings(size=6))
+    demo = asyncio.run(svc.start_demo("easy", "easy", GameSettings(size=6)))
     assert demo.state is not None
     demo = replace(demo, state=replace(demo.state, result=result))
     assert tmp_store.save_finished(demo) is False

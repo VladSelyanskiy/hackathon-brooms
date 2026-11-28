@@ -125,11 +125,15 @@ def mount_ui() -> None:
             "Сгенерировать: python3 -c 'import secrets;print(secrets.token_hex(32))'"
         )
 
-    # Страницы Гриши. Импорт опционален: пока ui/ нет, работает /health.
+    # Страницы Гриши. Регистрируются на тот же service, что и API:
+    # одна точка входа, одно состояние. run_ui.py больше не нужен.
     try:
-        import ui.pages  # noqa: F401  # type: ignore[import-not-found]
+        from ui.mount import register_pages  # type: ignore[import-not-found]
     except ImportError:
-        print("[app] ui/pages.py не найден — UI не зарегистрирован")
+        print("[app] ui/mount.py не найден — UI не зарегистрирован")
+    else:
+        register_pages(service)
+        print("[app] UI зарегистрирован")
 
     ng_ui.run_with(
         app,
