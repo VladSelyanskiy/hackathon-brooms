@@ -126,11 +126,11 @@ class ServiceStub:
         self.rooms[rid] = room
         return room
 
-    def __ASYNC__start_local(self, first_p, second_p, settings):
+    async def start_local(self, first_p, second_p, settings):
         return self._new_room("local", settings, first_p, second_p,
                               {"B": None, "R": None})
 
-    def __ASYNC__create_room(self, host, settings):
+    async def create_room(self, host, settings):
         self.counter += 1
         rid = f"room{self.counter}"
         room = Room(id=rid, mode="network", host=host, guest=None, settings=settings,
@@ -138,7 +138,7 @@ class ServiceStub:
         self.rooms[rid] = room
         return room
 
-    def __ASYNC__join_room(self, room_id, guest):
+    async def join_room(self, room_id, guest):
         room = self.rooms.get(room_id)
         if room is None or room.guest is not None:
             return None
@@ -146,7 +146,7 @@ class ServiceStub:
         return self._new_room("network", room.settings, room.host, guest,
                               {"B": None, "R": None})
 
-    def __ASYNC__start_vs_ai(self, human, human_color, level, settings):
+    async def start_vs_ai(self, human, human_color, level, settings):
         ai_color = "R" if human_color == "B" else "B"
         ai_levels = {human_color: None, ai_color: level}
         # Первым ходит человек, если не задано иное
@@ -161,7 +161,7 @@ class ServiceStub:
         self.rooms[room.id] = room
         return room
 
-    def __ASYNC__start_demo(self, black_level, red_level, settings):
+    async def start_demo(self, black_level, red_level, settings):
         bot = Player(id="bot" * 21 + "b", name="Computer")
         room = self._new_room("demo", settings, bot, bot,
                               {"B": black_level, "R": red_level})
@@ -272,7 +272,7 @@ def main() -> int:
     guest = Player(id="b" * 64, name="Grisha")
 
     print("1. Часть 2: локальная игра стартует сразу, в лобби не попадает")
-    local = service.start_local(host, guest, GameSettings(size=10, gems_count=3))
+    local = asyncio.run(service.start_local(host, guest, GameSettings(size=10, gems_count=3)))
     check("партия начата", local.state is not None)
     check("режим local", local.mode == "local")
     check("кладов ровно 3", len(local.gems) == 3)
@@ -280,15 +280,15 @@ def main() -> int:
     check("не в сетевом лобби", all(r.id != local.id for r in service.list_rooms()))
 
     print("2. Часть 3: сетевая комната ждёт второго, потом стартует")
-    room = service.create_room(host, GameSettings(size=10))
+    room = asyncio.run(service.create_room(host, GameSettings(size=10)))
     check("state=None до подключения", room.state is None)
     check("видна в лобби", len(service.list_rooms()) == 1)
-    joined = service.join_room(room.id, guest)
+    joined = asyncio.run(service.join_room(room.id, guest))
     check("второй подключился", joined is not None and joined.state is not None)
     check("ушла из лобби", len(service.list_rooms()) == 0)
     check("оба цвета заняты", set(joined.colors) == {"B", "R"})
     check("третий не влезет",
-          service.join_room(room.id, Player("c" * 64, "Third")) is None)
+          asyncio.run(service.join_room(room.id, Player("c" * 64, "Third"))) is None)
 
     print("3. Ход: actor_id из сессии, revision проверяется")
     st = joined.state
@@ -306,7 +306,7 @@ def main() -> int:
           not res.ok and res.error == "staleRevision")
 
     print("5. Часть 4: против компьютера, уровень меняется на ходу")
-    vs_ai = service.start_vs_ai(host, "B", "hard", GameSettings(size=8))
+    vs_ai = asyncio.run(service.start_vs_ai(host, "B", "hard", GameSettings(size=8)))
     check("ИИ за красных", vs_ai.ai_levels["R"] == "hard")
     check("человек за чёрных", vs_ai.ai_levels["B"] is None)
     check("первым ходит человек", vs_ai.state.turn == "B")
@@ -323,14 +323,14 @@ def main() -> int:
     check("уровень переключён", service.get_room(vs_ai.id).ai_levels["R"] == "easy")
 
     print("6. Часть 5.6: демо, разные стратегии за цвета")
-    demo = service.start_demo("easy", "hard", GameSettings(size=6))
+    demo = asyncio.run(service.start_demo("easy", "hard", GameSettings(size=6)))
     check("B=easy, R=hard", demo.ai_levels == {"B": "easy", "R": "hard"})
     check("обе стороны под ИИ", all(v is not None for v in demo.ai_levels.values()))
     res = service.play_ai_turn(demo.id, demo.state.turn)
     check("демо сходило", res.ok)
 
     print("7. Часть 5.1: таймер хранит длительность в состоянии")
-    timed = service.start_local(host, guest, GameSettings(size=6, turn_limit_ms=500))
+    timed = asyncio.run(service.start_local(host, guest, GameSettings(size=6, turn_limit_ms=500)))
     check("turn_limit_ms в состоянии", timed.state.turn_limit_ms == 500)
     check("deadline выставлен", timed.state.deadline_ms is not None)
     exp = core.expire_turn(timed.state, timed.state.deadline_ms + 1)

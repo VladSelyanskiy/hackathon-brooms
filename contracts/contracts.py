@@ -230,6 +230,7 @@ TURN_ERRORS = (
     "wallInsideEnemy", # стена заходит на территорию соперника
     "staleRevision",   # клиент играет по устаревшему снимку
     "wrongActor",      # actor_id не участник комнаты
+    "internalError",   # исключение в core/ai — игроку не показывать трейсбек
 )
 
 

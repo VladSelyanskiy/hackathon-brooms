@@ -151,6 +151,20 @@ class Service:
         self._frames[room_id] = [state]
         return room
 
+    @staticmethod
+    def _guard(fn, *args, **kwargs) -> TurnResult:
+        """Вызвать core/ai, превратив исключение в TurnResult.
+
+        Контракт обещает, что ошибки возвращаются через TurnResult, а не
+        бросаются. Но core и ai пишут другие люди: баг в них не должен
+        показывать игроку трейсбек и ронять страницу.
+        """
+        try:
+            return fn(*args, **kwargs)
+        except Exception as exc:  # noqa: BLE001 — граница доверия
+            print(f"[app] исключение в правилах/ИИ: {type(exc).__name__}: {exc}")
+            return TurnResult(ok=False, error="internalError")
+
     def _color_of(self, room: Room, actor_id: str) -> Color | None:
         """Какой цвет у этого участника. None — не участник."""
         for color, player in room.colors.items():
@@ -316,16 +330,21 @@ class Service:
             if room.state.result is not None:
                 return TurnResult(ok=False, error="gameOver")
 
-            # 3. Кто это и чей сейчас ход
+            # 3. Участник ли это комнаты
             color = self._color_of(room, actor_id)
             if color is None:
                 return TurnResult(ok=False, error="wrongActor")
-            if color != room.state.turn:
-                return TurnResult(ok=False, error="wrongTurn")
 
-            # 4. Не играет ли клиент по устаревшему снимку
+            # 4. Не играет ли клиент по устаревшему снимку.
+            #    Проверяем ДО очереди: если снимок устарел, то и turn мог
+            #    смениться, и wrongTurn вводил бы в заблуждение —
+            #    игрок думал бы, что ходит не он, хотя просто экран старый.
             if expected_revision != room.state.revision:
                 return TurnResult(ok=False, error="staleRevision")
+
+            # 5. Чей сейчас ход
+            if color != room.state.turn:
+                return TurnResult(ok=False, error="wrongTurn")
 
             # Висящее предложение завершения блокирует ходы: иначе партия
             # продолжается, а флаг end_offer остаётся висеть.
@@ -333,7 +352,9 @@ class Service:
                 return TurnResult(ok=False, error="pendingOffer")
 
             # 5. Правила
-            result = self.core.apply_turn(room.state, color, turn, self.now())
+            result = self._guard(
+                self.core.apply_turn, room.state, color, turn, self.now()
+            )
             if not result.ok or result.state is None:
                 return result
 
@@ -357,9 +378,13 @@ class Service:
         событие партии, он должен попасть в кадры повтора.
         """
         assert room.state is not None
-        expiry = self.core.expire_turn(
-            room.state, now_ms if now_ms is not None else self.now()
-        )
+        try:
+            expiry = self.core.expire_turn(
+                room.state, now_ms if now_ms is not None else self.now()
+            )
+        except Exception as exc:  # noqa: BLE001 — баг в core не должен ронять ход
+            print(f"[app] исключение в expire_turn: {type(exc).__name__}: {exc}")
+            return room
         if not expiry.expired:
             return room
         self._commit(room, expiry.state)
@@ -537,13 +562,23 @@ class Service:
         # 2. Тяжёлый поиск и раздумья — в отдельном потоке.
         #    Синхронный вызов здесь заморозил бы весь event loop: таймер,
         #    второго игрока и все остальные комнаты.
-        legal = await asyncio.to_thread(self.core.find_legal_turn, snapshot, color)
+        try:
+            legal = await asyncio.to_thread(
+                self.core.find_legal_turn, snapshot, color
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(f"[app] исключение в find_legal_turn: {exc}")
+            return TurnResult(ok=False, error="internalError")
         if legal.kind == "none":
             return TurnResult(ok=False, error="gameOver")
 
-        turn = await asyncio.to_thread(
-            self.ai.choose_turn, snapshot, color, level
-        )
+        try:
+            turn = await asyncio.to_thread(
+                self.ai.choose_turn, snapshot, color, level
+            )
+        except Exception as exc:  # noqa: BLE001
+            print(f"[app] исключение в ИИ: {exc}")
+            return TurnResult(ok=False, error="internalError")
 
         # 3. Применение под блокировкой со сверкой revision
         async with self._lock(room_id):
@@ -552,7 +587,9 @@ class Service:
                 return TurnResult(ok=False, error="gameOver")
             if room.state.revision != snapshot.revision:
                 return TurnResult(ok=False, error="staleRevision")
-            result = self.core.apply_turn(room.state, color, turn, self.now())
+            result = self._guard(
+                self.core.apply_turn, room.state, color, turn, self.now()
+            )
             if not result.ok or result.state is None:
                 return result
             self._commit(room, result.state)

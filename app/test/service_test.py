@@ -230,9 +230,11 @@ def test_expired_turn_checked_before_move() -> None:
     assert actor is not None
     res = asyncio.run(svc.submit_turn(room.id, actor.id, room.state.revision,
                                       Turn(place=Point(1, 1))))
-    # Ход отклонён: очередь уже ушла сопернику
+    # Ход отклонён. staleRevision, а не wrongTurn: снимок клиента устарел,
+    # потому что сервер уже передал ход по таймауту. Для UI это разные
+    # сообщения — «обнови экран» против «сейчас не твой ход».
     assert not res.ok
-    assert res.error == "wrongTurn"
+    assert res.error == "staleRevision"
 
 
 # ───────────────────── досрочное завершение (3.3) ────────────────────
