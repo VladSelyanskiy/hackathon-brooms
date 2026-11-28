@@ -42,7 +42,9 @@ def topbar(player: Player, *, on_name_change=None, back_to: str | None = None) -
                 # Сохраняем на каждый ввод (дёшево), но не уведомляем:
                 # иначе на слово «Анна» прилетает четыре тоста.
                 name.on_value_change(lambda e: on_name_change(e.value, notify=False))
-                name.on("blur", lambda e: on_name_change(e.value, notify=True))
+                # blur — generic-событие: у него нет .value, берём значение
+                # у самого элемента, иначе AttributeError в обработчике.
+                name.on("blur", lambda _: on_name_change(name.value, notify=True))
 
 
 @contextmanager
