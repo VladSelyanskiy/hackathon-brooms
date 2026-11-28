@@ -11,6 +11,9 @@ venv/
 data/
 *.log
 
+# NiceGUI: сессии браузеров, создаются при работе сервера
+.nicegui/
+
 # macOS
 .DS_Store
 
