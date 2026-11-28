@@ -67,6 +67,10 @@ class Service:
         self._frames: dict[str, list[GameState]] = {}
         # Время старта партии (часть 5.3: «когда играли»)
         self._started_at: dict[str, int] = {}
+        # Очередь сохранений: пишем на диск вне блокировки комнаты
+        self._pending_saves: list[tuple[Room, list[GameState], int, int]] = []
+        # Когда партия завершилась — для cleanup_finished
+        self._finished_at: dict[str, int] = {}
 
     # ─────────────────────────── служебное ────────────────────────────
 
@@ -254,6 +258,35 @@ class Service:
     def get_room(self, room_id: str) -> Room | None:
         return self.rooms.get(room_id)
 
+    def cleanup_finished(self, keep_ms: int = 600_000) -> int:
+        """Удалить давно завершённые комнаты из памяти.
+
+        Без этого rooms, _locks и _started_at растут на каждой партии:
+        за день демонстрации наберутся сотни. История уже на диске,
+        повтор доступен через store.replay.
+
+        keep_ms — сколько держать после финала (по умолчанию 10 минут):
+        чтобы игрок успел посмотреть результат и открыть повтор.
+        """
+        now = self.now()
+        removed = 0
+        for room_id, room in list(self.rooms.items()):
+            if room.state is None or room.state.result is None:
+                continue
+            finished_at = self._finished_at.get(room_id)
+            if finished_at is None:
+                self._finished_at[room_id] = now
+                continue
+            if now - finished_at < keep_ms:
+                continue
+            self.rooms.pop(room_id, None)
+            self._locks.pop(room_id, None)
+            self._started_at.pop(room_id, None)
+            self._frames.pop(room_id, None)
+            self._finished_at.pop(room_id, None)
+            removed += 1
+        return removed
+
     # ──────────────────────────── ходы ────────────────────────────────
 
     async def submit_turn(
@@ -333,7 +366,17 @@ class Service:
         return self.rooms[room.id]
 
     def _commit(self, room: Room, state: GameState) -> None:
-        """Записать новое состояние и, если партия кончилась, сохранить её."""
+        """Записать новое состояние и, если партия кончилась, поставить
+        сохранение в очередь.
+
+        На диск НЕ пишем здесь: Store._flush делает fsync и os.replace,
+        а мы внутри блокировки комнаты в единственном event loop. Запись
+        на 200 мс остановила бы все комнаты и таймер.
+
+        Вместо этого кладём задачу в очередь, её разбирает _writer_loop
+        вне блокировки. Ошибка записи не теряет партию: она остаётся
+        в очереди и повторяется на следующем тике.
+        """
         updated = replace(room, state=state)
         self.rooms[room.id] = updated
 
@@ -343,14 +386,38 @@ class Service:
 
         if state.result is not None and self.store is not None:
             started = self._started_at.get(room.id, self.now())
-            self.store.add_replay(
+            self._pending_saves.append((
                 updated,
-                frames if frames is not None else [state],
-                started_at_ms=started,
-                ended_at_ms=self.now(),
-            )
+                list(frames) if frames is not None else [state],
+                started,
+                self.now(),
+            ))
             # Комната завершена — кадры больше не нужны в памяти
             self._frames.pop(room.id, None)
+
+    async def flush_pending_saves(self) -> int:
+        """Записать накопленные сохранения. Возвращает число успешных.
+
+        Вызывать из серверного таймера. Запись идёт в потоке, поэтому
+        fsync не блокирует event loop.
+        """
+        if self.store is None or not self._pending_saves:
+            return 0
+
+        batch = self._pending_saves[:]
+        written = 0
+        for room, frames, started, ended in batch:
+            try:
+                await asyncio.to_thread(
+                    self.store.add_replay, room, frames,
+                    started_at_ms=started, ended_at_ms=ended,
+                )
+            except Exception as exc:  # noqa: BLE001 — не теряем партию
+                print(f"[app] не удалось сохранить партию {room.id}: {exc}")
+                continue
+            self._pending_saves.remove((room, frames, started, ended))
+            written += 1
+        return written
 
     # ──────────────── досрочное завершение (часть 3.3) ────────────────
 

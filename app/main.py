@@ -66,18 +66,34 @@ _ticker: asyncio.Task[None] | None = None
 
 
 async def _tick_loop() -> None:
-    """Серверный таймер: передаёт ход, если время вышло.
+    """Серверный таймер: передаёт ход, если время вышло, и пишет историю.
 
     Именно серверный, а не ui.timer: партия должна продолжаться,
     даже если оба игрока закрыли вкладку.
     """
+    tick = 0
     while True:
         await asyncio.sleep(TICK_MS / 1000)
+        tick += 1
+
         for room_id in list(service.rooms):
             try:
                 await service.expire_if_needed(room_id, service.now())
             except Exception as exc:  # noqa: BLE001 — таймер не должен падать
                 print(f"[app] ошибка таймера в комнате {room_id}: {exc}")
+
+        # Сохранение истории вне блокировки комнат: fsync не должен
+        # останавливать игру.
+        try:
+            await service.flush_pending_saves()
+        except Exception as exc:  # noqa: BLE001
+            print(f"[app] ошибка записи истории: {exc}")
+
+        # Раз в минуту убираем давно завершённые комнаты из памяти
+        if tick % 300 == 0:
+            removed = service.cleanup_finished()
+            if removed:
+                print(f"[app] очищено комнат: {removed}")
 
 
 @asynccontextmanager

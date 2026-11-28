@@ -50,6 +50,11 @@ def play_turns(svc: Service, room_id: str, count: int, now: list[int]) -> None:
 
 
 def finish_by_agreement(svc: Service, room_id: str) -> None:
+    """Завершить согласием и записать историю.
+
+    Запись теперь отложенная (вне блокировки комнаты), поэтому явно
+    вызываем flush — в проде это делает серверный таймер.
+    """
     cur = svc.get_room(room_id)
     assert cur is not None and cur.state is not None
     actor = cur.colors[cur.state.turn]
@@ -61,6 +66,7 @@ def finish_by_agreement(svc: Service, room_id: str) -> None:
         room_id, other.id, offer.state.revision, True
     ))
     assert answer.ok and answer.state is not None
+    asyncio.run(svc.flush_pending_saves())
 
 
 def test_full_game_reaches_history(env) -> None:
