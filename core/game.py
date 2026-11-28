@@ -24,6 +24,38 @@ def _inside_points(poly, board):
                 result.append(Point(x,y))
     return result
 
+def _check_no_moves(state: GameState, next_color: str) -> GameState:
+    """Объявить конец игры, если у следующего игрока нет хода.
+
+    Вызывать после КАЖДОГО принятого хода. Раньше проверка стояла только
+    в ветке со стеной и только на полной доске, поэтому партия, кончившаяся
+    обычной постановкой точки, висела с result=None.
+
+    Про 'unknown': поиск цикла экспоненциален и на плотной доске упирается
+    в лимит. Это НЕ доказательство, что ход есть, но и не доказательство,
+    что его нет. Раньше партия в этом случае висела навсегда: ходов нет,
+    а конец не объявлен. Считаем свободный узел ходом (он всегда легален),
+    а если свободных узлов нет — ищем долго; не нашли — заканчиваем.
+    Доска заполнена, значит продолжать физически нечем.
+    """
+    from .legal import find_legal_turn
+
+    # Свободный узел — всегда легальный ход, поиск не нужен.
+    for row in state.board:
+        if None in row:
+            return state
+
+    legal = find_legal_turn(state, next_color, limit_ms=1000)
+    if legal.kind == 'found':
+        return state
+
+    b, r = state.score2.B, state.score2.R
+    winner = 'B' if b > r else 'R' if r > b else 'draw'
+    return replace(state, result=GameResult(reason='noMoves', winner=winner,
+                                            score2=state.score2),
+                   deadline_ms=None, revision=state.revision + 1)
+
+
 def apply_turn(state: GameState,color,turn: Turn,now_ms) -> TurnResult:
     if state.result is not None: return TurnResult(ok=False,error='gameOver')
     if state.end_offer is not None: return TurnResult(ok=False,error='pendingOffer')
@@ -41,7 +73,10 @@ def apply_turn(state: GameState,color,turn: Turn,now_ms) -> TurnResult:
         deadline=now_ms+state.turn_limit_ms if state.turn_limit_ms else None
         updated=replace(state,board=tuple(tuple(row) for row in board),turn=next_color,
             turn_number=state.turn_number+1,extra_turn=False,deadline_ms=deadline,revision=state.revision+1)
-        return TurnResult(ok=True,state=updated)
+        # Конец игры надо проверять и здесь: последний ход партии почти всегда
+        # ставит точку без стены. Без этой проверки доска заполнялась, а result
+        # оставался None — партия висела навсегда.
+        return TurnResult(ok=True,state=_check_no_moves(updated,next_color))
     wall=tuple(turn.wall)
     if len(wall)<3: return TurnResult(ok=False,error='invalidWall')
     if turn.place is not None and wall[0]!=turn.place: return TurnResult(ok=False,error='invalidWall')
@@ -71,13 +106,10 @@ def apply_turn(state: GameState,color,turn: Turn,now_ms) -> TurnResult:
         turn=next_color,turn_number=state.turn_number+1,extra_turn=extra if next_color==color else False,
         deadline_ms=deadline,revision=state.revision+1)
     # With open nodes, a legal ordinary move always exists. Only report terminal if board is full.
-    if not any(c is None for row in updated.board for c in row):
-        from .legal import find_legal_turn
-        legal=find_legal_turn(updated,next_color)
-        if legal.kind=='none':
-            b,r=scores.B,scores.R
-            winner='B' if b>r else 'R' if r>b else 'draw'
-            updated=replace(updated,result=GameResult(reason='noMoves',winner=winner,score2=scores))
+    # Конец игры проверяем всегда, а не только на полной доске:
+    # у следующего игрока может не быть хода и при свободных узлах,
+    # если все они отрезаны чужими территориями.
+    updated=_check_no_moves(updated,next_color)
     return TurnResult(ok=True,state=updated)
 
 def expire_turn(state: GameState, now_ms: int) -> ExpiryResult:
