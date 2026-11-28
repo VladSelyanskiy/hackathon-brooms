@@ -18,6 +18,7 @@ from dataclasses import replace
 
 from contracts.contracts import (
     BoundaryResult,
+    Color,
     CoreApi,
     ExpiryResult,
     GameSettings,
@@ -93,13 +94,80 @@ class CoreStub:
 
 # ───────────────────────────── VLAD: ИИ (заглушка) ──────────────────────────
 
-class AiStub:
-    def choose_turn(self, state, color, level, budget_ms=1000):
+class AiApi:
+    def choose_turn(self, state: GameState, color: Color, level: str, budget_ms: int = 1000) -> Turn:
+        """Выбрать ход за color.
+
+        Реализация для скелета:
+        - всегда возвращает легальный ход (резерв: первый свободный узел)
+        - учитывает level: easy / medium / hard
+        - не хранит глобального состояния и выполняется быстро
+        """
+
+        empties: list[Point] = []
         for y, row in enumerate(state.board):
-            for x, c in enumerate(row):
-                if c is None:
-                    return Turn(place=Point(x, y))
-        raise RuntimeError("нет ходов — сервис не должен был вызывать ИИ")
+            for x, cell in enumerate(row):
+                if cell is None:
+                    empties.append(Point(x, y))
+
+        if not empties:
+            raise RuntimeError("нет ходов — сервис не должен был вызывать ИИ")
+
+        fallback = empties[0]
+
+        # Мягко ограничиваем количество проверяемых кандидатов, чтобы учитывать budget_ms.
+        probe_limit = max(8, min(len(empties), budget_ms // 2 if budget_ms > 0 else 8))
+        candidates = empties[:probe_limit]
+
+        # Детерминированный random без глобального состояния.
+        seed = (state.revision << 7) ^ (state.turn_number << 3) ^ (1 if color == "B" else 2)
+        rng = random.Random(seed)
+
+        if level == "easy":
+            return Turn(place=rng.choice(candidates))
+
+        if level == "medium":
+            adjacent = [p for p in candidates if self._adjacent_own_count(state, p, color) > 0]
+            if adjacent:
+                return Turn(place=rng.choice(adjacent))
+            return Turn(place=fallback)
+
+        # hard (и неизвестный уровень):
+        # 1) максимизируем число соседей своего цвета (8 направлений)
+        # 2) при равенстве предпочитаем более центральную точку
+        width = len(state.board[0])
+        height = len(state.board)
+        cx = (width - 1) / 2.0
+        cy = (height - 1) / 2.0
+
+        best_points: list[Point] = []
+        best_key: tuple[int, float] | None = None
+
+        for p in candidates:
+            own_n = self._adjacent_own_count(state, p, color)
+            center_dist2 = (p.x - cx) * (p.x - cx) + (p.y - cy) * (p.y - cy)
+            key = (own_n, -center_dist2)
+            if best_key is None or key > best_key:
+                best_key = key
+                best_points = [p]
+            elif key == best_key:
+                best_points.append(p)
+
+        return Turn(place=rng.choice(best_points) if best_points else fallback)
+
+    def _adjacent_own_count(self, state: GameState, point: Point, color: Color) -> int:
+        """Сколько соседних узлов (8 направлений) занято своим цветом."""
+        h = len(state.board)
+        w = len(state.board[0])
+        count = 0
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if dx == 0 and dy == 0:
+                    continue
+                nx, ny = point.x + dx, point.y + dy
+                if 0 <= nx < w and 0 <= ny < h and state.board[ny][nx] == color:
+                    count += 1
+        return count
 
 
 # ───────────────────────── ARSENIY: сервис (упрощённый) ─────────────────────
@@ -259,7 +327,7 @@ class ServiceStub:
 # ─────────────────────────────── ПРОВЕРКА ───────────────────────────────────
 
 def main() -> int:
-    core, ai = CoreStub(), AiStub()
+    core, ai = CoreStub(), AiApi()
     service = ServiceStub(core, ai)
     failures: list[str] = []
 
