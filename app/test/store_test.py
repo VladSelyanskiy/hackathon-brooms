@@ -203,3 +203,41 @@ def test_replay_returns_frames(tmp_store: Store) -> None:
 
 def test_replay_missing_returns_none(tmp_store: Store) -> None:
     assert tmp_store.replay("нет-такой-игры") is None
+
+
+def test_history_records_mode(tmp_store: Store) -> None:
+    """Режим партии сохраняется: нужно для отладки и фильтрации."""
+    svc = Service(store=tmp_store)
+    room = finished_room(svc)
+    tmp_store.save_finished(room)
+
+    entry = tmp_store.list()[0]
+    assert entry.mode == "network"
+
+
+def test_old_file_without_mode_still_reads(tmp_path: Path) -> None:
+    """Файлы, записанные до появления поля, читаются как network."""
+    path = tmp_path / "history.json"
+    payload = {
+        "version": 1,
+        "games": [{
+            "entry": {
+                "gameId": "old-game",
+                "players": {
+                    "B": {"id": "a" * 64, "name": "Alpha"},
+                    "R": {"id": "b" * 64, "name": "Beta"},
+                },
+                "startedAtMs": 100,
+                "endedAtMs": 200,
+                "result": {"reason": "agreement", "winner": "B",
+                           "score2": {"B": 4, "R": 2}},
+            },
+            "frames": [],
+        }],
+    }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    store = Store(path)
+    entries = store.list()
+    assert len(entries) == 1
+    assert entries[0].mode == "network", "старый файл читается без падения"

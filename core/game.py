@@ -73,9 +73,9 @@ def apply_turn(state: GameState,color,turn: Turn,now_ms) -> TurnResult:
         deadline=now_ms+state.turn_limit_ms if state.turn_limit_ms else None
         updated=replace(state,board=tuple(tuple(row) for row in board),turn=next_color,
             turn_number=state.turn_number+1,extra_turn=False,deadline_ms=deadline,revision=state.revision+1)
-        # Конец игры надо проверять и здесь: последний ход партии почти всегда
-        # ставит точку без стены. Без этой проверки доска заполнялась, а result
-        # оставался None — партия висела навсегда.
+        # Конец игры проверяем и здесь: последний ход партии почти всегда
+        # ставит точку без стены. Без этой проверки доска заполнялась,
+        # а result оставался None — партия висела навсегда.
         return TurnResult(ok=True,state=_check_no_moves(updated,next_color))
     wall=tuple(turn.wall)
     if len(wall)<3: return TurnResult(ok=False,error='invalidWall')

@@ -492,13 +492,16 @@ class RoomInfo:
 
 @dataclass(frozen=True, slots=True)
 class HistoryEntry:
-    """Часть 5.3."""
+    """Часть 5.3: когда, кто с кем и с каким результатом."""
 
     game_id: str
     players: dict[Color, Player]
     started_at_ms: int
     ended_at_ms: int
     result: GameResult
+    mode: GameMode = "network"
+    """Режим партии. В историю пишутся только network, но поле нужно,
+    чтобы отличать записи при чтении старого файла и при отладке."""
 
 
 @dataclass(frozen=True, slots=True)
