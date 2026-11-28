@@ -61,6 +61,9 @@ GAME_MIN_SIZE = 4
 
 MAX_SIZE = 20
 
+MAX_NAME_LENGTH = 32
+"""Длина имени игрока. Общая для формы ввода и серверной валидации."""
+
 
 @dataclass(frozen=True, slots=True, order=True)
 class Point:
