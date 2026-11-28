@@ -28,27 +28,34 @@ TICK_MS = 200
 
 
 def build_service() -> Service:
-    """Собрать Service с хранилищем и правильными движками."""
+    """Собрать Service с хранилищем и правильными движками.
+
+    Заглушки включаются только явно: APP_CORE=stub. По умолчанию сервер
+    требует настоящие core/ai и падает, если их нет. Молчаливый fallback
+    опасен: игра запустится без правил, и это выяснится на защите.
+    """
     store_path = os.environ.get("APP_STORE", "data/history.json")
     try:
         store: Store | None = Store(store_path)
-    except StoreError:
-        # Битый файл не должен ронять сервер: играем без истории,
-        # но в лог пишем явно.
-        print(f"[app] ВНИМАНИЕ: хранилище недоступно ({store_path}), история отключена")
-        store = None
+    except StoreError as exc:
+        # Битый файл: падаем, а не теряем историю молча.
+        raise SystemExit(
+            f"Хранилище истории повреждено: {exc}\n"
+            f"Почините или удалите {store_path}, либо задайте другой APP_STORE."
+        ) from exc
 
-    if os.environ.get("APP_REAL") == "1":
+    if os.environ.get("APP_CORE") == "stub":
+        core, ai = CoreStub(), AiStub()
+        print("[app] ВНИМАНИЕ: заглушки core/ai (APP_CORE=stub)")
+    else:
         real = load_real()
         if real is None:
-            print("[app] APP_REAL=1, но core/ai не найдены — работаю на заглушках")
-            core, ai = CoreStub(), AiStub()
-        else:
-            core, ai = real
-            print("[app] используются настоящие core и ai")
-    else:
-        core, ai = CoreStub(), AiStub()
-        print("[app] заглушки core и ai (APP_REAL=1 чтобы включить настоящие)")
+            raise SystemExit(
+                "core/ и ai/ не найдены. Положите их в корень репозитория "
+                "или запустите с APP_CORE=stub для работы без правил."
+            )
+        core, ai = real
+        print("[app] используются настоящие core и ai")
 
     return Service(core=core, ai=ai, store=store)
 
@@ -102,21 +109,40 @@ def health() -> dict[str, object]:
 
 
 def mount_ui() -> None:
-    """Смонтировать NiceGUI. Отдельная функция — чтобы можно было
-    запускать тесты без UI и без NiceGUI в зависимостях."""
-    from nicegui import ui
+    """Смонтировать NiceGUI в FastAPI.
 
-    ui.run_with(
+    Вызывается на импорте, а не только под __main__: иначе документированный
+    запуск `uvicorn app.main:app` поднимает сервер без UI, и `/` отдаёт 404.
+    """
+    # Импортируем как ng_ui: наш пакет называется ui/ и при `import ui.pages`
+    # имя `ui` в этом модуле перезапишется пакетом, а не nicegui.ui.
+    from nicegui import ui as ng_ui
+
+    secret = os.environ.get("APP_SECRET")
+    if not secret or len(secret) < 32:
+        raise SystemExit(
+            "APP_SECRET обязателен и должен быть не короче 32 символов. "
+            "Сгенерировать: python3 -c 'import secrets;print(secrets.token_hex(32))'"
+        )
+
+    # Страницы Гриши. Импорт опционален: пока ui/ нет, работает /health.
+    try:
+        import ui.pages  # noqa: F401  # type: ignore[import-not-found]
+    except ImportError:
+        print("[app] ui/pages.py не найден — UI не зарегистрирован")
+
+    ng_ui.run_with(
         app,
         mount_path="/",
-        storage_secret=os.environ.get("APP_SECRET", "territory-hackathon-secret-32-chars-min"),
+        storage_secret=secret,
         title="Захват территории",
         dark=True,
     )
 
 
+mount_ui()
+
 if __name__ == "__main__":
     import uvicorn
 
-    mount_ui()
     uvicorn.run(app, host="0.0.0.0", port=8080, log_level="info")

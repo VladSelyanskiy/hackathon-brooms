@@ -20,6 +20,8 @@ from dataclasses import replace
 from typing import Callable
 
 from contracts.contracts import (
+    GAME_MIN_SIZE,
+    MAX_SIZE,
     Color,
     CoreApi,
     GameMode,
@@ -75,6 +77,30 @@ class Service:
             self._locks[room_id] = lock
         return lock
 
+    @staticmethod
+    def _validate_settings(settings: GameSettings) -> None:
+        """Проверить настройки до старта партии.
+
+        Часть 2 требует размер поля от 4 до 20. Без этой проверки
+        GameSettings(size=3) молча уходил в core.
+        """
+        if not GAME_MIN_SIZE <= settings.size <= MAX_SIZE:
+            raise ValueError(
+                f"размер поля должен быть от {GAME_MIN_SIZE} до {MAX_SIZE}, "
+                f"получено {settings.size}"
+            )
+        if settings.turn_limit_ms is not None and settings.turn_limit_ms <= 0:
+            raise ValueError(
+                f"время на ход должно быть положительным, получено {settings.turn_limit_ms}"
+            )
+        if settings.gems_count < 0:
+            raise ValueError(f"кладов не может быть отрицательно: {settings.gems_count}")
+        max_gems = settings.size * settings.size
+        if settings.gems_count > max_gems:
+            raise ValueError(
+                f"кладов {settings.gems_count} больше, чем клеток {max_gems}"
+            )
+
     def _next_id(self) -> str:
         self._counter += 1
         return f"g{self._counter}-{secrets.token_hex(3)}"
@@ -103,6 +129,7 @@ class Service:
         ai_levels: dict[Color, Level | None],
     ) -> Room:
         """Создать комнату с уже начатой партией."""
+        self._validate_settings(settings)
         room_id = self._next_id()
         rng = random.Random(room_id)
         gems = self._sample_gems(settings, rng)
@@ -132,14 +159,24 @@ class Service:
     def start_local(
         self, first: Player, second: Player, settings: GameSettings
     ) -> Room:
-        """Часть 2. Два человека за одним компьютером."""
+        """Часть 2. Два человека за одним компьютером.
+
+        Если оба игрока пришли из одной браузерной сессии (одинаковый id),
+        цвета станут неразличимы: _color_of вернёт первый подходящий.
+        Поэтому в локальном режиме id разводятся суффиксом цвета.
+        """
+        first_id = first.id if first.id != second.id else f"local:{first.id}:B"
+        second_id = second.id if first.id != second.id else f"local:{second.id}:R"
+        first_p = replace(first, id=first_id)
+        second_p = replace(second, id=second_id)
         return self._start(
-            "local", settings, first, second,
-            {"B": first, "R": second}, {"B": None, "R": None},
+            "local", settings, first_p, second_p,
+            {"B": first_p, "R": second_p}, {"B": None, "R": None},
         )
 
     def create_room(self, host: Player, settings: GameSettings) -> Room:
         """Часть 3.1. Сетевая игра, ждём второго. Партия ещё не начата."""
+        self._validate_settings(settings)
         room_id = self._next_id()
         room = Room(
             id=room_id, mode="network", host=host, guest=None, settings=settings,
@@ -256,6 +293,11 @@ class Service:
             # 4. Не играет ли клиент по устаревшему снимку
             if expected_revision != room.state.revision:
                 return TurnResult(ok=False, error="staleRevision")
+
+            # Висящее предложение завершения блокирует ходы: иначе партия
+            # продолжается, а флаг end_offer остаётся висеть.
+            if room.state.end_offer is not None:
+                return TurnResult(ok=False, error="pendingOffer")
 
             # 5. Правила
             result = self.core.apply_turn(room.state, color, turn, self.now())
@@ -423,13 +465,18 @@ class Service:
             if level is None or room.state.turn != color:
                 return TurnResult(ok=False, error="wrongTurn")
 
-            if self.core.find_legal_turn(room.state, color).kind == "none":
-                return TurnResult(ok=False, error="gameOver")
-
             snapshot = room.state
 
-        # 2. Раздумья без блокировки
-        turn = self.ai.choose_turn(snapshot, color, level)
+        # 2. Тяжёлый поиск и раздумья — в отдельном потоке.
+        #    Синхронный вызов здесь заморозил бы весь event loop: таймер,
+        #    второго игрока и все остальные комнаты.
+        legal = await asyncio.to_thread(self.core.find_legal_turn, snapshot, color)
+        if legal.kind == "none":
+            return TurnResult(ok=False, error="gameOver")
+
+        turn = await asyncio.to_thread(
+            self.ai.choose_turn, snapshot, color, level
+        )
 
         # 3. Применение под блокировкой со сверкой revision
         async with self._lock(room_id):
@@ -452,5 +499,8 @@ class Service:
     def ranking(self):
         return self.store.ranking() if self.store is not None else []
 
-    def replay(self, game_id: str):
-        return self.store.replay(game_id) if self.store is not None else []
+    def replay(self, game_id: str) -> list[GameState]:
+        """Кадры партии. Пустой список — игры нет или повтор не сохранён."""
+        if self.store is None:
+            return []
+        return self.store.replay(game_id) or []

@@ -559,7 +559,7 @@ class GameService(Protocol):
     def get_room(self, room_id: str) -> Room | None: ...
 
     # --- игра ---
-    def submit_turn(
+    async def submit_turn(
         self,
         room_id: str,
         actor_id: str,
@@ -585,7 +585,7 @@ class GameService(Protocol):
         """
         ...
 
-    def expire_if_needed(self, room_id: str, now_ms: int) -> GameState | None:
+    async def expire_if_needed(self, room_id: str, now_ms: int) -> GameState | None:
         """Вызывать из серверного таймера. Передаёт ход, если время вышло.
 
         None — ничего не изменилось.
@@ -593,11 +593,11 @@ class GameService(Protocol):
         ...
 
     # --- досрочное завершение, часть 3.3 ---
-    def offer_end(self, room_id: str, actor_id: str, expected_revision: int) -> TurnResult:
+    async def offer_end(self, room_id: str, actor_id: str, expected_revision: int) -> TurnResult:
         """Предложить закончить. Отклонить, если предложение уже висит."""
         ...
 
-    def answer_end(
+    async def answer_end(
         self, room_id: str, actor_id: str, expected_revision: int, accept: bool
     ) -> TurnResult:
         """Ответить на предложение. Отвечать может ТОЛЬКО соперник автора."""
@@ -614,7 +614,7 @@ class GameService(Protocol):
         """
         ...
 
-    def play_ai_turn(self, room_id: str, color: Color) -> TurnResult:
+    async def play_ai_turn(self, room_id: str, color: Color) -> TurnResult:
         """Сходить за ИИ. Только если ai_levels[color] is not None.
 
         Иначе error="wrongTurn" — за человеческую сторону ИИ не играет.

@@ -24,7 +24,7 @@ def new_token() -> str:
 
 def is_valid_token(token: object) -> bool:
     """Проверить формат токена. Используется на границе доверия."""
-    return isinstance(token, str) and _TOKEN_RE.match(token) is not None
+    return isinstance(token, str) and _TOKEN_RE.fullmatch(token) is not None
 
 
 def player_from_token(token: str, name: str) -> Player:
