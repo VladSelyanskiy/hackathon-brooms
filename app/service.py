@@ -60,6 +60,11 @@ class Service:
         self.rooms: dict[str, Room] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._counter = 0
+        # Кадры партии для повтора (часть 5.5). Ключ — id комнаты.
+        # Хранятся в памяти и пишутся на диск вместе с финалом.
+        self._frames: dict[str, list[GameState]] = {}
+        # Время старта партии (часть 5.3: «когда играли»)
+        self._started_at: dict[str, int] = {}
 
     # ─────────────────────────── служебное ────────────────────────────
 
@@ -111,6 +116,8 @@ class Service:
         )
         self.rooms[room_id] = room
         self._locks[room_id] = asyncio.Lock()
+        self._started_at[room_id] = self.now()
+        self._frames[room_id] = [state]
         return room
 
     def _color_of(self, room: Room, actor_id: str) -> Color | None:
@@ -169,6 +176,8 @@ class Service:
             ai_levels={"B": None, "R": None},
         )
         self.rooms[room_id] = started
+        self._started_at[room_id] = self.now()
+        self._frames[room_id] = [state]
         return started
 
     def start_vs_ai(
@@ -267,21 +276,39 @@ class Service:
             return room.state if room.state.revision != before else None
 
     def _expire_locked(self, room: Room, now_ms: int | None = None) -> Room:
-        """Применить истечение дедлайна. Вызывать только под блокировкой."""
+        """Применить истечение дедлайна. Вызывать только под блокировкой.
+
+        Идёт через _commit, а не напрямую: пропуск по времени — такое же
+        событие партии, он должен попасть в кадры повтора.
+        """
         assert room.state is not None
-        expiry = self.core.expire_turn(room.state, now_ms if now_ms is not None else self.now())
+        expiry = self.core.expire_turn(
+            room.state, now_ms if now_ms is not None else self.now()
+        )
         if not expiry.expired:
             return room
-        updated = replace(room, state=expiry.state)
-        self.rooms[room.id] = updated
-        return updated
+        self._commit(room, expiry.state)
+        return self.rooms[room.id]
 
     def _commit(self, room: Room, state: GameState) -> None:
         """Записать новое состояние и, если партия кончилась, сохранить её."""
         updated = replace(room, state=state)
         self.rooms[room.id] = updated
+
+        frames = self._frames.get(room.id)
+        if frames is not None:
+            frames.append(state)
+
         if state.result is not None and self.store is not None:
-            self.store.save_finished(updated)
+            started = self._started_at.get(room.id, self.now())
+            self.store.add_replay(
+                updated,
+                frames if frames is not None else [state],
+                started_at_ms=started,
+                ended_at_ms=self.now(),
+            )
+            # Комната завершена — кадры больше не нужны в памяти
+            self._frames.pop(room.id, None)
 
     # ──────────────── досрочное завершение (часть 3.3) ────────────────
 

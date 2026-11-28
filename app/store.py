@@ -147,13 +147,25 @@ class Store:
             ended_at_ms=0,
             result=room.state.result,
         )
-        frames = [state_to(room.state)]
-        self._games.append({"entry": self._entry_to_dict(entry), "frames": frames})
+        self._games.append({
+            "entry": self._entry_to_dict(entry),
+            "frames": [state_to(room.state)],
+        })
         self._flush()
         return True
 
-    def add_replay(self, room: Room, frames: list[GameState]) -> bool:
-        """Сохранить партию вместе с кадрами для повтора (часть 5.5)."""
+    def add_replay(
+        self,
+        room: Room,
+        frames: list[GameState],
+        started_at_ms: int = 0,
+        ended_at_ms: int = 0,
+    ) -> bool:
+        """Сохранить партию вместе с кадрами для повтора (часть 5.5).
+
+        started_at_ms / ended_at_ms нужны для части 5.3: «когда, кто с кем
+        и с каким результатом». Без них история бесполезна.
+        """
         if room.mode != "network" or room.state is None:
             return False
         if room.state.result is None:
@@ -171,8 +183,8 @@ class Store:
         entry = HistoryEntry(
             game_id=room.id,
             players={"B": players["B"], "R": players["R"]},
-            started_at_ms=0,
-            ended_at_ms=0,
+            started_at_ms=started_at_ms,
+            ended_at_ms=ended_at_ms,
             result=room.state.result,
         )
         self._games.append({
