@@ -383,17 +383,34 @@ class Service:
 
     # ──────────────── игра против компьютера (часть 4) ────────────────
 
-    def set_ai_level(self, room_id: str, color: Color, level: Level | None) -> None:
-        """Сменить уровень ИИ. None — за этот цвет играет человек."""
-        room = self.rooms.get(room_id)
-        if room is None:
-            return
-        levels = dict(room.ai_levels)
-        levels[color] = level
-        self.rooms[room_id] = replace(room, ai_levels=levels)
+    async def set_ai_level(
+        self, room_id: str, color: Color, level: Level | None
+    ) -> None:
+        """Сменить уровень ИИ. None — за этот цвет играет человек.
+
+        Асинхронный и под блокировкой: иначе смена уровня во время хода ИИ
+        даст гонку с play_ai_turn, который читает ai_levels.
+        """
+        async with self._lock(room_id):
+            room = self.rooms.get(room_id)
+            if room is None:
+                return
+            levels = dict(room.ai_levels)
+            levels[color] = level
+            self.rooms[room_id] = replace(room, ai_levels=levels)
 
     async def play_ai_turn(self, room_id: str, color: Color) -> TurnResult:
-        """Сходить за ИИ. Только если за этот цвет действительно играет ИИ."""
+        """Сходить за ИИ. Только если за этот цвет действительно играет ИИ.
+
+        Раздумья ИИ идут ВНЕ блокировки комнаты: hard может думать секунду,
+        и держать всё это время блокировку — значит заморозить второго игрока
+        и все остальные комнаты (они в одном event loop).
+
+        Поэтому: снять снимок под блокировкой, подумать без неё, затем
+        применить ход под блокировкой, сверив revision. Если за время
+        раздумий состояние уехало — ход отменяется, ИИ переспросят.
+        """
+        # 1. Снимок под блокировкой
         async with self._lock(room_id):
             room = self.rooms.get(room_id)
             if room is None or room.state is None:
@@ -403,17 +420,24 @@ class Service:
                 return TurnResult(ok=False, error="gameOver")
 
             level = room.ai_levels.get(color)
-            if level is None:
-                return TurnResult(ok=False, error="wrongTurn")
-            if room.state.turn != color:
+            if level is None or room.state.turn != color:
                 return TurnResult(ok=False, error="wrongTurn")
 
-            # ИИ не должен зависеть от того, есть ли у него ход
-            legal = self.core.find_legal_turn(room.state, color)
-            if legal.kind == "none":
+            if self.core.find_legal_turn(room.state, color).kind == "none":
                 return TurnResult(ok=False, error="gameOver")
 
-            turn = self.ai.choose_turn(room.state, color, level)
+            snapshot = room.state
+
+        # 2. Раздумья без блокировки
+        turn = self.ai.choose_turn(snapshot, color, level)
+
+        # 3. Применение под блокировкой со сверкой revision
+        async with self._lock(room_id):
+            room = self.rooms.get(room_id)
+            if room is None or room.state is None:
+                return TurnResult(ok=False, error="gameOver")
+            if room.state.revision != snapshot.revision:
+                return TurnResult(ok=False, error="staleRevision")
             result = self.core.apply_turn(room.state, color, turn, self.now())
             if not result.ok or result.state is None:
                 return result

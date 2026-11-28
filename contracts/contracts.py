@@ -604,8 +604,14 @@ class GameService(Protocol):
         ...
 
     # --- режим против компьютера, часть 4 ---
-    def set_ai_level(self, room_id: str, color: Color, level: Level | None) -> None:
-        """None — за этот цвет играет человек. Меняется во время партии."""
+    async def set_ai_level(
+        self, room_id: str, color: Color, level: Level | None
+    ) -> None:
+        """None — за этот цвет играет человек. Меняется во время партии.
+
+        Асинхронный: берёт блокировку комнаты, иначе гонка с play_ai_turn,
+        который читает уровень в момент раздумий.
+        """
         ...
 
     def play_ai_turn(self, room_id: str, color: Color) -> TurnResult:

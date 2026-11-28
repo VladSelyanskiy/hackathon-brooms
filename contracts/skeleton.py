@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import random
 import time
 from dataclasses import replace
@@ -230,7 +231,7 @@ class ServiceStub:
         self.rooms[room_id] = replace(room, state=state)
         return TurnResult(ok=True, state=state)
 
-    def set_ai_level(self, room_id, color, level):
+    async def set_ai_level(self, room_id, color, level):
         room = self.rooms.get(room_id)
         if room:
             levels = dict(room.ai_levels)
@@ -318,7 +319,7 @@ def main() -> int:
     check("очередь у ИИ", human_res.state.turn == "R")
     res = service.play_ai_turn(vs_ai.id, "R")
     check("ИИ сходил", res.ok)
-    service.set_ai_level(vs_ai.id, "R", "easy")
+    asyncio.run(service.set_ai_level(vs_ai.id, "R", "easy"))
     check("уровень переключён", service.get_room(vs_ai.id).ai_levels["R"] == "easy")
 
     print("6. Часть 5.6: демо, разные стратегии за цвета")

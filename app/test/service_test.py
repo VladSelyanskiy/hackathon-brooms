@@ -323,9 +323,9 @@ def test_vs_ai_setup_and_turn(svc: Service) -> None:
 def test_ai_level_switchable_midgame(svc: Service) -> None:
     human = player(HOST, "Human")
     room = svc.start_vs_ai(human, "B", "hard", GameSettings(size=8))
-    svc.set_ai_level(room.id, "R", "easy")
+    asyncio.run(svc.set_ai_level(room.id, "R", "easy"))
     assert svc.get_room(room.id).ai_levels["R"] == "easy"
-    svc.set_ai_level(room.id, "R", None)
+    asyncio.run(svc.set_ai_level(room.id, "R", None))
     assert svc.get_room(room.id).ai_levels["R"] is None
 
 
