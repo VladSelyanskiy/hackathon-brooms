@@ -7,7 +7,7 @@ from nicegui import ui
 from contracts.contracts import GameService, GameSettings, Player
 from ui import theme
 from ui.components.shell import page
-from ui.state import get_current_player, set_player_name
+from ui.state import actor_for_join, get_current_player, set_actor_id, set_player_name
 
 
 def render_lobby_page(service: GameService) -> None:
@@ -31,10 +31,6 @@ def _hero(service: GameService) -> None:
 
     with ui.element("div").classes("hb-hero"):
         with ui.element("div").classes("hb-hero-left"):
-            ui.html(
-                '<span class="hb-kicker"><span class="hb-kicker-dot"></span>'
-                "Хакатон · 28.11.2026</span>"
-            )
             ui.html('<h1 class="hb-h1">Захват<br>территории</h1>')
             ui.html(
                 '<p class="hb-lead">Ставьте точки в узлах сетки и замыкайте стены '
@@ -130,6 +126,7 @@ def _local_card(service: GameService, player: Player) -> None:
             )
             second = Player(id="local_guest", name="Игрок 2")
             room = await service.start_local(player, second, settings)
+            set_actor_id(player.id)
             ui.navigate.to(f"/game/{room.id}")
 
         ui.button("Начать партию", icon="play_arrow", on_click=start) \
@@ -157,6 +154,7 @@ def _ai_card(service: GameService, player: Player) -> None:
             room = await service.start_vs_ai(
                 human=player, human_color=color.value, level=level.value, settings=settings,
             )
+            set_actor_id(player.id)
             ui.navigate.to(f"/game/{room.id}")
 
         ui.button("Играть с ИИ", icon="play_arrow", on_click=start) \
@@ -235,6 +233,7 @@ def _network(service: GameService, player: Player) -> None:
                 turn_limit_ms=timer.value,
             )
             room = await service.create_room(player, settings)
+            set_actor_id(player.id)
             dialog.close()
             ui.navigate.to(f"/game/{room.id}")
 
@@ -260,10 +259,14 @@ def _room_row(service: GameService, player: Player, r) -> None:
                 ui.html(f'<span class="hb-room-host">создал {r.host_name}</span>')
 
         async def join() -> None:
-            joined = await service.join_room(r.id, player)
+            # Свою комнату занимаем вторым местом, чужую — как есть.
+            room_obj = service.get_room(r.id)
+            guest = actor_for_join(room_obj) if room_obj is not None else player
+            joined = await service.join_room(r.id, guest)
             if joined is None:
                 ui.notify("Комната уже занята", type="warning")
             else:
+                set_actor_id(guest.id)
                 ui.navigate.to(f"/game/{r.id}")
 
         ui.button("Войти", on_click=join).props("unelevated no-caps dense") \

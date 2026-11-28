@@ -2,13 +2,22 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
+from nicegui import app as ng_app
 from nicegui import ui
 
 from contracts.contracts import GameService
 
+STATIC_DIR = Path(__file__).parent / "static"
+
 
 def register_pages(service: GameService) -> None:
     """Маршруты приложения. Один экземпляр сервиса на все страницы."""
+    # Шрифты лежат локально: на защите интернета может не быть.
+    if STATIC_DIR.exists():
+        ng_app.add_static_files("/ui-static", str(STATIC_DIR))
+
     from ui.pages.lobby import render_lobby_page
 
     @ui.page("/")

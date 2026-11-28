@@ -32,7 +32,7 @@ def topbar(player: Player, *, on_name_change=None, back_to: str | None = None) -
             _mark()
             with ui.element("div").classes("hb-brand-text"):
                 ui.html('<div class="hb-brand-title">Захват территории</div>')
-                ui.html('<div class="hb-brand-sub">Сбер × ВоГУ · Вологда</div>')
+                ui.html('<div class="hb-brand-sub">точки · стены · площадь</div>')
 
         with ui.element("div").classes("hb-topbar-right"):
             ui.html('<span class="hb-player-label">Игрок</span>')
