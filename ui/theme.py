@@ -389,6 +389,20 @@ body::before{
   font-family:'JetBrains Mono',monospace;font-size:17px;color:#78859A;margin-top:10px;
 }
 
+/* ── повтор ───────────────────────────────────────────────────── */
+.hb-replay-bar{
+  display:flex;align-items:center;gap:10px;padding:12px 14px;
+  border:1px solid #1E2733;border-radius:14px;background:#0F131A;
+}
+.hb-replay-slider{flex:1 1 auto;min-width:120px;}
+.hb-replay-slider .q-slider__track-container{padding:6px 0;}
+.hb-ticks{display:flex;flex-wrap:wrap;gap:3px;}
+.hb-tick{
+  width:7px;height:7px;border-radius:2px;background:#1E2733;display:inline-block;
+}
+.hb-tick-now{background:#2FD46B;box-shadow:0 0 8px rgba(47,212,107,.7);}
+.hb-tick-end{background:#F5C542;}
+
 /* ── мелочи ───────────────────────────────────────────────────── */
 .hb-mono{font-family:'JetBrains Mono',monospace;}
 .hb-dim{color:#4C586B;}
