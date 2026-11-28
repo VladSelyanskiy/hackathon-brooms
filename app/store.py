@@ -146,6 +146,7 @@ class Store:
             started_at_ms=0,
             ended_at_ms=0,
             result=room.state.result,
+            mode=room.mode,
         )
         self._games.append({
             "entry": self._entry_to_dict(entry),
@@ -186,6 +187,7 @@ class Store:
             started_at_ms=started_at_ms,
             ended_at_ms=ended_at_ms,
             result=room.state.result,
+            mode=room.mode,
         )
         self._games.append({
             "entry": self._entry_to_dict(entry),
@@ -198,6 +200,7 @@ class Store:
     def _entry_to_dict(entry: HistoryEntry) -> dict[str, Any]:
         return {
             "gameId": entry.game_id,
+            "mode": entry.mode,
             "players": {
                 "B": {"id": entry.players["B"].id, "name": entry.players["B"].name},
                 "R": {"id": entry.players["R"].id, "name": entry.players["R"].name},
@@ -222,6 +225,9 @@ class Store:
                 started_at_ms=raw["startedAtMs"],
                 ended_at_ms=raw["endedAtMs"],
                 result=_result_from(raw["result"]),  # type: ignore[arg-type]
+                # Файлы, записанные до появления поля, считаем сетевыми:
+                # другие режимы в историю и не попадали.
+                mode=raw.get("mode", "network"),
             ))
         return out
 
