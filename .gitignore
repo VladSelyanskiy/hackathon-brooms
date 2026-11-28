@@ -1,9 +1,22 @@
+# Python
 __pycache__/
 *.pyc
+*.pyo
 .venv/
 venv/
+.pytest_cache/
+.mypy_cache/
+
+# Данные приложения
 data/
 *.log
+
+# macOS
 .DS_Store
-.pytest_cache/
-contracts/PROMPT_REVIEW.md
+
+# Локальные черновики и отладочные входы — не для репозитория
+test_*.txt
+test_*.py
+debug_*.py
+scratch_*
+/tmp_*
