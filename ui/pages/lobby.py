@@ -1,403 +1,350 @@
+"""Лобби: выбор режима, сетевые комнаты, история, рейтинг."""
+
 from __future__ import annotations
 
-import time
 from nicegui import ui
 
-from contracts.contracts import (
-    Color,
-    GameService,
-    GameSettings,
-    Level,
-    Player,
-)
+from contracts.contracts import GameService, GameSettings, Player
+from ui import theme
+from ui.components.shell import page
 from ui.state import get_current_player, set_player_name
 
 
-def render_lobby_page(service: GameService):
+def render_lobby_page(service: GameService) -> None:
     player = get_current_player()
 
-    with ui.column().classes("w-full max-w-6xl mx-auto p-6 gap-6"):
-        # Верхняя плашка профиля
-        with ui.card().classes(
-            "w-full p-4 bg-gradient-to-r from-slate-900 to-slate-800 text-white shadow-md flex-row justify-between items-center"
-        ):
-            with ui.row().classes("items-center gap-3"):
-                ui.icon("sports_esports", size="lg").classes("text-amber-400")
-                with ui.column().classes("gap-0"):
-                    ui.label("Региональный Хакатон: Игра «Точки»").classes(
-                        "text-xl font-bold tracking-tight"
-                    )
-                    ui.label("ВоГУ & Сбер, Вологда 2026").classes(
-                        "text-xs text-slate-300"
-                    )
+    def rename(value: str) -> None:
+        nonlocal player
+        player = set_player_name(value)
+        ui.notify(f"Имя сохранено: {player.name}", type="positive")
 
-            with ui.row().classes("items-center gap-3"):
-                ui.label("Ваше имя:").classes("text-sm text-slate-300")
-                name_input = (
-                    ui.input(value=player.name)
-                    .props("dense dark outlined")
-                    .classes("w-44 text-white")
-                )
+    with page(player, on_name_change=rename):
+        _hero(service)
+        _tabs(service, player)
 
-                def on_name_change():
-                    nonlocal player
-                    player = set_player_name(name_input.value)
-                    ui.notify(f"Имя сохранено: {player.name}", type="positive")
 
-                name_input.on("change", on_name_change)
+# ─────────────────────────── шапка ───────────────────────────
 
-        # Вкладки основных разделов
-        with ui.tabs().classes("w-full border-b") as tabs:
-            tab_play = ui.tab("play", label="Режимы игры", icon="play_arrow")
-            tab_network = ui.tab("network", label="Сетевые комнаты (Часть 3)", icon="wifi")
-            tab_history = ui.tab("history", label="История матчей (Часть 5.3)", icon="history")
-            tab_ranking = ui.tab("ranking", label="Рейтинг (Часть 5.4)", icon="leaderboard")
+def _hero(service: GameService) -> None:
+    rooms = len(service.list_rooms())
+    games = len(service.history())
 
-        with ui.tab_panels(tabs, value="play").classes("w-full bg-transparent"):
-            # ─────────────────────────────────────────────────────────────
-            # 1. ВКЛАДКА РЕЖИМОВ
-            # ─────────────────────────────────────────────────────────────
-            with ui.tab_panel("play").classes("p-0 pt-4"):
-                with ui.row().classes("w-full gap-6 justify-center"):
-                    # Карточка 1: Локальная игра (Часть 2)
-                    with ui.card().classes(
-                        "w-88 p-5 shadow-sm border border-slate-200 flex flex-col justify-between hover:shadow-md transition"
-                    ):
-                        with ui.column().classes("w-full gap-3"):
-                            with ui.row().classes("items-center gap-2"):
-                                ui.icon("group", size="md").classes("text-blue-600")
-                                ui.label("Два игрока за одним ПК").classes(
-                                    "text-lg font-bold text-slate-800"
-                                )
-                            ui.label(
-                                "Классический режим Hotseat: по очереди ставите точки за одним экраном."
-                            ).classes("text-xs text-slate-500")
+    with ui.element("div").classes("hb-hero"):
+        with ui.element("div").classes("hb-hero-left"):
+            ui.html(
+                '<span class="hb-kicker"><span class="hb-kicker-dot"></span>'
+                "Хакатон · 28.11.2026</span>"
+            )
+            ui.html('<h1 class="hb-h1">Захват<br>территории</h1>')
+            ui.html(
+                '<p class="hb-lead">Ставьте точки в узлах сетки и замыкайте стены '
+                "через свои точки — всё, что окажется внутри, станет вашей "
+                "<b>территорией</b>. Побеждает тот, у кого больше площадь.</p>"
+            )
+            with ui.element("div").classes("hb-stats"):
+                _stat(str(rooms), "открытых комнат")
+                _stat(str(games), "партий в истории")
+                _stat("4–20", "размер поля")
 
-                            ui.separator()
-                            ui.label("Размер поля N:").classes("text-xs font-semibold text-slate-600")
-                            local_size_slider = ui.slider(
-                                min=4, max=20, value=8, step=1
-                            ).props("label-always color=primary")
+        with ui.element("div").classes("hb-hero-art"):
+            ui.html(theme.hero_board_svg())
 
-                            ui.label("Клады (Часть 5.2):").classes(
-                                "text-xs font-semibold text-slate-600"
-                            )
-                            local_gems_select = ui.select(
-                                options={0: "Без кладов", 3: "3 клада", 6: "6 кладов"},
-                                value=0,
-                            ).classes("w-full")
 
-                            ui.label("Таймер на ход (Часть 5.1):").classes(
-                                "text-xs font-semibold text-slate-600"
-                            )
-                            local_timer_select = ui.select(
-                                options={
-                                    None: "Без ограничения",
-                                    15000: "15 секунд",
-                                    30000: "30 секунд",
-                                    60000: "60 секунд",
-                                },
-                                value=30000,
-                            ).classes("w-full")
+def _stat(value: str, key: str) -> None:
+    with ui.element("div").classes("hb-stat"):
+        ui.html(f'<div class="hb-stat-value">{value}</div>')
+        ui.html(f'<div class="hb-stat-key">{key}</div>')
 
-                        async def start_local_game():
-                            p2 = Player(id="local_guest", name="Игрок 2")
-                            settings = GameSettings(
-                                size=int(local_size_slider.value),
-                                gems_count=int(local_gems_select.value),
-                                turn_limit_ms=local_timer_select.value,
-                            )
-                            room = await service.start_local(player, p2, settings)
-                            ui.navigate.to(f"/game/{room.id}")
 
-                        ui.button(
-                            "Начать партию (Часть 2)",
-                            icon="play_circle",
-                            color="primary",
-                            on_click=start_local_game,
-                        ).props("unelevated w-full mt-4")
+# ─────────────────────────── вкладки ───────────────────────────
 
-                    # Карточка 2: Против Компьютера (Часть 4)
-                    with ui.card().classes(
-                        "w-88 p-5 shadow-sm border border-slate-200 flex flex-col justify-between hover:shadow-md transition"
-                    ):
-                        with ui.column().classes("w-full gap-3"):
-                            with ui.row().classes("items-center gap-2"):
-                                ui.icon("smart_toy", size="md").classes("text-amber-600")
-                                ui.label("Игра против Компьютера").classes(
-                                    "text-lg font-bold text-slate-800"
-                                )
-                            ui.label(
-                                "Сразитесь с ИИ одной из трех сложностей (можно менять на лету)."
-                            ).classes("text-xs text-slate-500")
+def _tabs(service: GameService, player: Player) -> None:
+    with ui.tabs().classes("hb-tabs") as tabs:
+        tab_play = ui.tab("play", label="Режимы игры")
+        tab_net = ui.tab("network", label="Сетевые комнаты")
+        tab_hist = ui.tab("history", label="История")
+        tab_rank = ui.tab("ranking", label="Рейтинг")
 
-                            ui.separator()
-                            ui.label("Сложность ИИ:").classes(
-                                "text-xs font-semibold text-slate-600"
-                            )
-                            ai_level_select = ui.select(
-                                options={
-                                    "easy": "🟢 Простой (Easy)",
-                                    "medium": "🟡 Средний (Medium)",
-                                    "hard": "🔴 Максимальный (Hard)",
-                                },
-                                value="medium",
-                            ).classes("w-full")
+    with ui.tab_panels(tabs, value="play").classes("hb-panels"):
+        with ui.tab_panel(tab_play).classes("hb-panel"):
+            _modes(service, player)
+        with ui.tab_panel(tab_net).classes("hb-panel"):
+            _network(service, player)
+        with ui.tab_panel(tab_hist).classes("hb-panel"):
+            _history(service)
+        with ui.tab_panel(tab_rank).classes("hb-panel"):
+            _ranking(service)
 
-                            ui.label("Ваш цвет:").classes(
-                                "text-xs font-semibold text-slate-600"
-                            )
-                            ai_color_select = ui.select(
-                                options={"B": "Черные (первый ход)", "R": "Красные (второй ход)"},
-                                value="B",
-                            ).classes("w-full")
 
-                            ui.label("Размер поля N:").classes("text-xs font-semibold text-slate-600")
-                            ai_size_slider = ui.slider(
-                                min=4, max=20, value=8, step=1
-                            ).props("label-always color=amber")
+# ─────────────────────────── режимы ───────────────────────────
 
-                        async def start_vs_ai_game():
-                            settings = GameSettings(
-                                size=int(ai_size_slider.value),
-                                gems_count=0,
-                                turn_limit_ms=None,
-                            )
-                            room = await service.start_vs_ai(
-                                human=player,
-                                human_color=ai_color_select.value,  # type: ignore[arg-type]
-                                level=ai_level_select.value,  # type: ignore[arg-type]
-                                settings=settings,
-                            )
-                            ui.navigate.to(f"/game/{room.id}")
+def _modes(service: GameService, player: Player) -> None:
+    with ui.element("div").classes("hb-mode-grid"):
+        _local_card(service, player)
+        _ai_card(service, player)
+        _demo_card(service)
 
-                        ui.button(
-                            "Играть с ИИ (Часть 4)",
-                            icon="play_circle",
-                            color="amber-8",
-                            on_click=start_vs_ai_game,
-                        ).props("unelevated w-full mt-4")
 
-                    # Карточка 3: Деморежим (Часть 5.6)
-                    with ui.card().classes(
-                        "w-88 p-5 shadow-sm border border-slate-200 flex flex-col justify-between hover:shadow-md transition"
-                    ):
-                        with ui.column().classes("w-full gap-3"):
-                            with ui.row().classes("items-center gap-2"):
-                                ui.icon("visibility", size="md").classes("text-purple-600")
-                                ui.label("Деморежим: ИИ vs ИИ").classes(
-                                    "text-lg font-bold text-slate-800"
-                                )
-                            ui.label(
-                                "Автоматическая игра компьютера сам с собой для демонстрации жюри."
-                            ).classes("text-xs text-slate-500")
+def _card(num: str, icon: str, title: str, desc: str):
+    """Карточка режима. Возвращает контейнер тела."""
+    card = ui.element("div").classes("hb-mode-card")
+    with card:
+        with ui.element("div").classes("hb-mode-head"):
+            ui.html(f'<span class="hb-mode-num">{num}</span>')
+            with ui.element("div").classes("hb-mode-icon"):
+                ui.icon(icon).style("font-size:17px")
+        ui.html(f'<h3 class="hb-mode-title">{title}</h3>')
+        ui.html(f'<p class="hb-mode-desc">{desc}</p>')
+        body = ui.element("div").classes("hb-mode-body")
+    return body
 
-                            ui.separator()
-                            ui.label("Стратегия за Чёрных:").classes(
-                                "text-xs font-semibold text-slate-600"
-                            )
-                            demo_b_select = ui.select(
-                                options={"easy": "Easy", "medium": "Medium", "hard": "Hard"},
-                                value="easy",
-                            ).classes("w-full")
 
-                            ui.label("Стратегия за Красных:").classes(
-                                "text-xs font-semibold text-slate-600"
-                            )
-                            demo_r_select = ui.select(
-                                options={"easy": "Easy", "medium": "Medium", "hard": "Hard"},
-                                value="hard",
-                            ).classes("w-full")
+def _row(label: str):
+    """Строка настройки: подпись слева, контрол справа."""
+    row = ui.element("div").classes("hb-set")
+    with row:
+        ui.html(f'<span class="hb-set-label">{label}</span>')
+    return row
 
-                            ui.label("Размер поля:").classes("text-xs font-semibold text-slate-600")
-                            demo_size_slider = ui.slider(
-                                min=4, max=12, value=6, step=1
-                            ).props("label-always color=purple")
 
-                        async def start_demo_game():
-                            settings = GameSettings(
-                                size=int(demo_size_slider.value),
-                                gems_count=0,
-                                turn_limit_ms=None,
-                            )
-                            room = await service.start_demo(
-                                black_level=demo_b_select.value,  # type: ignore[arg-type]
-                                red_level=demo_r_select.value,  # type: ignore[arg-type]
-                                settings=settings,
-                            )
-                            ui.navigate.to(f"/game/{room.id}")
+def _local_card(service: GameService, player: Player) -> None:
+    body = _card("02", "groups", "Два игрока за одним ПК",
+                 "Классический hotseat: ходите по очереди за одним экраном.")
 
-                        ui.button(
-                            "Запустить демо (Часть 5.6)",
-                            icon="smart_display",
-                            color="purple-7",
-                            on_click=start_demo_game,
-                        ).props("unelevated w-full mt-4")
+    with body:
+        with _row("Поле"):
+            size = ui.number(value=8, min=4, max=20, step=1, format="%d") \
+                .props("dense borderless dark").style("width:74px")
+        with _row("Клады"):
+            gems = ui.select({0: "нет", 3: "3", 6: "6"}, value=0) \
+                .props("dense borderless dark").style("width:96px")
+        with _row("Таймер"):
+            timer = ui.select({None: "∞", 15000: "15с", 30000: "30с", 60000: "60с"},
+                              value=30000).props("dense borderless dark").style("width:96px")
 
-            # ─────────────────────────────────────────────────────────────
-            # 2. ВКЛАДКА СЕТЕВЫХ ИГР (Часть 3)
-            # ─────────────────────────────────────────────────────────────
-            with ui.tab_panel("network").classes("p-0 pt-4"):
-                with ui.row().classes("w-full justify-between items-center mb-4"):
-                    ui.label("Открытые сетевые комнаты").classes("text-xl font-bold")
-                    with ui.row().classes("gap-2"):
-                        ui.button(
-                            "Обновить",
-                            icon="refresh",
-                            on_click=lambda: refresh_rooms(),
-                        ).props("outline dense")
-                        ui.button(
-                            "Создать комнату",
-                            icon="add",
-                            color="primary",
-                            on_click=lambda: create_dialog.open(),
-                        ).props("unelevated dense")
+        async def start() -> None:
+            settings = GameSettings(
+                size=int(size.value or 8),
+                gems_count=int(gems.value or 0),
+                turn_limit_ms=timer.value,
+            )
+            second = Player(id="local_guest", name="Игрок 2")
+            room = await service.start_local(player, second, settings)
+            ui.navigate.to(f"/game/{room.id}")
 
-                rooms_container = ui.column().classes("w-full gap-2")
+        ui.button("Начать партию", icon="play_arrow", on_click=start) \
+            .props("unelevated no-caps").classes("hb-btn w-full") \
+            .style("background:#2FD46B;color:#04170B")
 
-                def refresh_rooms():
-                    rooms_container.clear()
-                    active_rooms = service.list_rooms()
-                    if not active_rooms:
-                        with rooms_container:
-                            ui.label("Сейчас нет комнат, ожидающих подключения. Создайте новую!").classes(
-                                "text-slate-500 italic py-8 text-center w-full"
-                            )
-                        return
 
-                    for r in active_rooms:
-                        with rooms_container:
-                            with ui.card().classes(
-                                "w-full p-3 flex-row justify-between items-center border shadow-xs"
-                            ):
-                                with ui.row().classes("items-center gap-3"):
-                                    ui.icon("wifi", color="primary")
-                                    with ui.column().classes("gap-0"):
-                                        ui.label(f"Комната: {r.id} (Создатель: {r.host_name})").classes(
-                                            "font-semibold text-slate-800"
-                                        )
-                                        ui.label(
-                                            f"Поле {r.size}×{r.size} • Таймер: {r.turn_limit_ms // 1000 if r.turn_limit_ms else 'Без лимита'} с"
-                                        ).classes("text-xs text-slate-500")
+def _ai_card(service: GameService, player: Player) -> None:
+    body = _card("04", "smart_toy", "Против компьютера",
+                 "Три стратегии ИИ, сложность можно менять прямо в партии.")
 
-                                ui.button(
-                                    "Присоединиться",
-                                    color="positive",
-                                    on_click=lambda rid=r.id: join_net_game(rid),
-                                ).props("dense unelevated")
+    with body:
+        with _row("Сложность"):
+            level = ui.select({"easy": "простой", "medium": "средний", "hard": "сложный"},
+                              value="medium").props("dense borderless dark").style("width:96px")
+        with _row("Ваш цвет"):
+            color = ui.select({"B": "чёрные", "R": "красные"}, value="B") \
+                .props("dense borderless dark").style("width:96px")
+        with _row("Поле"):
+            size = ui.number(value=8, min=4, max=20, step=1, format="%d") \
+                .props("dense borderless dark").style("width:74px")
 
-                async def join_net_game(rid: str):
-                    joined = await service.join_room(rid, player)
-                    if joined is None:
-                        ui.notify("Не удалось войти (комната занята или закрыта)", type="warning")
-                    else:
-                        ui.navigate.to(f"/game/{rid}")
+        async def start() -> None:
+            settings = GameSettings(size=int(size.value or 8), gems_count=0, turn_limit_ms=None)
+            room = await service.start_vs_ai(
+                human=player, human_color=color.value, level=level.value, settings=settings,
+            )
+            ui.navigate.to(f"/game/{room.id}")
 
-                # Диалог создания комнаты
-                with ui.dialog() as create_dialog, ui.card().classes("w-96 p-5 gap-3"):
-                    ui.label("Параметры новой комнаты").classes("text-lg font-bold")
-                    ui.label("Размер поля N:").classes("text-xs font-semibold text-slate-600")
-                    net_size = ui.slider(min=4, max=20, value=10, step=1).props("label-always")
-                    ui.label("Кладов на поле:").classes("text-xs font-semibold text-slate-600")
-                    net_gems = ui.select({0: "0", 3: "3", 5: "5"}, value=0).classes("w-full")
-                    ui.label("Таймер хода (сек):").classes("text-xs font-semibold text-slate-600")
-                    net_timer = ui.select(
-                        {None: "Без таймера", 15000: "15 с", 30000: "30 с", 60000: "60 с"},
-                        value=30000,
-                    ).classes("w-full")
+        ui.button("Играть с ИИ", icon="play_arrow", on_click=start) \
+            .props("unelevated no-caps").classes("hb-btn hb-btn-ghost w-full")
 
-                    async def do_create():
-                        settings = GameSettings(
-                            size=int(net_size.value),
-                            gems_count=int(net_gems.value),
-                            turn_limit_ms=net_timer.value,
-                        )
-                        r = await service.create_room(player, settings)
-                        create_dialog.close()
-                        ui.navigate.to(f"/game/{r.id}")
 
-                    with ui.row().classes("w-full justify-end gap-2 mt-4"):
-                        ui.button("Отмена", on_click=create_dialog.close).props("flat")
-                        ui.button("Создать", color="primary", on_click=do_create).props("unelevated")
+def _demo_card(service: GameService) -> None:
+    body = _card("05.6", "visibility", "Деморежим",
+                 "Компьютер играет сам с собой: разные стратегии за каждый цвет.")
 
-                refresh_rooms()
+    with body:
+        with _row("Чёрные"):
+            black = ui.select({"easy": "easy", "medium": "medium", "hard": "hard"},
+                              value="easy").props("dense borderless dark").style("width:96px")
+        with _row("Красные"):
+            red = ui.select({"easy": "easy", "medium": "medium", "hard": "hard"},
+                            value="hard").props("dense borderless dark").style("width:96px")
+        with _row("Поле"):
+            size = ui.number(value=6, min=4, max=20, step=1, format="%d") \
+                .props("dense borderless dark").style("width:74px")
 
-            # ─────────────────────────────────────────────────────────────
-            # 3. ВКЛАДКА ИСТОРИИ (Часть 5.3)
-            # ─────────────────────────────────────────────────────────────
-            with ui.tab_panel("history").classes("p-0 pt-4"):
-                ui.label("История завершенных сетевых партий").classes("text-xl font-bold mb-4")
-                history_list = service.history()
-                if not history_list:
-                    ui.label("История пока пуста. Сыграйте сетевой матч!").classes(
-                        "text-slate-500 italic py-8 text-center w-full"
-                    )
-                else:
-                    columns = [
-                        {"name": "id", "label": "Матч", "field": "game_id", "align": "left"},
-                        {"name": "players", "label": "Игроки (Ч vs К)", "field": "players_text", "align": "left"},
-                        {"name": "winner", "label": "Победитель", "field": "winner_text", "align": "center"},
-                        {"name": "score", "label": "Счёт (Ч:К)", "field": "score_text", "align": "center"},
-                        {"name": "action", "label": "Повтор (5.5)", "field": "game_id", "align": "center"},
-                    ]
-                    rows = []
-                    for h in history_list:
-                        w = h.result.winner
-                        w_text = "Ничья" if w == "draw" else ("Черные" if w == "B" else "Красные")
-                        p_b = h.players.get("B")
-                        p_r = h.players.get("R")
-                        b_name = p_b.name if p_b else "Черные"
-                        r_name = p_r.name if p_r else "Красные"
-                        rows.append({
-                            "game_id": h.game_id,
-                            "players_text": f"{b_name} против {r_name}",
-                            "winner_text": w_text,
-                            "score_text": f"{h.result.score2.B / 2:.1f} : {h.result.score2.R / 2:.1f}",
-                        })
-                    
-                    hist_table = ui.table(columns=columns, rows=rows, row_key="game_id").classes("w-full shadow-xs border")
-                    hist_table.add_slot(
-                        "body-cell-action",
-                        """
-                        <q-td :props="props">
-                            <q-btn dense flat color="primary" icon="movie" @click="() => $parent.$emit('replay', props.row.game_id)">
-                                Смотреть
-                            </q-btn>
-                        </q-td>
-                        """
-                    )
-                    hist_table.on("replay", lambda e: ui.navigate.to(f"/replay/{e.args}"))
+        async def start() -> None:
+            settings = GameSettings(size=int(size.value or 6), gems_count=0, turn_limit_ms=None)
+            room = await service.start_demo(
+                black_level=black.value, red_level=red.value, settings=settings,
+            )
+            ui.navigate.to(f"/game/{room.id}")
 
-            # ─────────────────────────────────────────────────────────────
-            # 4. ВКЛАДКА РЕЙТИНГА (Часть 5.4)
-            # ─────────────────────────────────────────────────────────────
-            with ui.tab_panel("ranking").classes("p-0 pt-4"):
-                ui.label("Рейтинг лучших игроков (Победа: 3, Ничья: 1, Поражение: 0)").classes(
-                    "text-xl font-bold mb-4"
-                )
-                rankings = service.ranking()
-                if not rankings:
-                    ui.label("Рейтинговая таблица формируется по сетевым играм.").classes(
-                        "text-slate-500 italic py-8 text-center w-full"
-                    )
-                else:
-                    rank_cols = [
-                        {"name": "rank", "label": "Место", "field": "rank", "align": "center"},
-                        {"name": "name", "label": "Игрок", "field": "name", "align": "left"},
-                        {"name": "wins", "label": "Побед", "field": "wins", "align": "center"},
-                        {"name": "draws", "label": "Ничьих", "field": "draws", "align": "center"},
-                        {"name": "losses", "label": "Поражений", "field": "losses", "align": "center"},
-                        {"name": "points", "label": "Очки", "field": "points", "align": "center"},
-                    ]
-                    rank_rows = [
-                        {
-                            "rank": i + 1,
-                            "name": r.player.name,
-                            "wins": r.wins,
-                            "draws": r.draws,
-                            "losses": r.losses,
-                            "points": r.points,
-                        }
-                        for i, r in enumerate(rankings)
-                    ]
-                    ui.table(columns=rank_cols, rows=rank_rows, row_key="name").classes("w-full shadow-xs border")
+        ui.button("Запустить демо", icon="smart_display", on_click=start) \
+            .props("unelevated no-caps").classes("hb-btn hb-btn-ghost w-full")
+
+
+# ─────────────────────────── сеть ───────────────────────────
+
+def _network(service: GameService, player: Player) -> None:
+    with ui.element("div").classes("hb-section-head"):
+        with ui.element("div"):
+            ui.html('<h2 class="hb-section-title">Открытые комнаты</h2>')
+            ui.html('<p class="hb-section-sub">Ждут второго игрока</p>')
+        with ui.element("div").classes("flex gap-2"):
+            ui.button("Обновить", icon="refresh", on_click=lambda: refresh()) \
+                .props("flat no-caps dense").classes("hb-btn hb-btn-ghost")
+            ui.button("Создать", icon="add", on_click=lambda: dialog.open()) \
+                .props("unelevated no-caps dense").classes("hb-btn") \
+                .style("background:#2FD46B;color:#04170B")
+
+    container = ui.element("div").classes("hb-room-list")
+
+    def refresh() -> None:
+        container.clear()
+        rooms = service.list_rooms()
+        with container:
+            if not rooms:
+                ui.html('<div class="hb-empty">Пока никто не ждёт соперника.<br>'
+                        "Создайте комнату — она появится здесь.</div>")
+                return
+            for r in rooms:
+                _room_row(service, player, r)
+
+    with ui.dialog() as dialog, ui.card().style("width:360px"):
+        ui.html('<h3 class="hb-section-title" style="margin-bottom:14px">Новая комната</h3>')
+        with _row("Поле"):
+            size = ui.number(value=10, min=4, max=20, step=1, format="%d") \
+                .props("dense borderless dark").style("width:74px")
+        with _row("Клады"):
+            gems = ui.select({0: "нет", 3: "3", 5: "5"}, value=0) \
+                .props("dense borderless dark").style("width:96px")
+        with _row("Таймер"):
+            timer = ui.select({None: "∞", 15000: "15с", 30000: "30с", 60000: "60с"},
+                              value=30000).props("dense borderless dark").style("width:96px")
+
+        async def create() -> None:
+            settings = GameSettings(
+                size=int(size.value or 10),
+                gems_count=int(gems.value or 0),
+                turn_limit_ms=timer.value,
+            )
+            room = await service.create_room(player, settings)
+            dialog.close()
+            ui.navigate.to(f"/game/{room.id}")
+
+        with ui.element("div").classes("flex justify-end gap-2 mt-4 w-full"):
+            ui.button("Отмена", on_click=dialog.close).props("flat no-caps dense").classes("hb-btn")
+            ui.button("Создать", on_click=create).props("unelevated no-caps dense") \
+                .classes("hb-btn").style("background:#2FD46B;color:#04170B")
+
+    refresh()
+
+
+def _room_row(service: GameService, player: Player, r) -> None:
+    with ui.element("div").classes("hb-room"):
+        with ui.element("div").classes("hb-room-main"):
+            with ui.element("div").classes("hb-mode-icon"):
+                ui.icon("wifi").style("font-size:16px")
+            with ui.element("div").classes("flex flex-col gap-1"):
+                with ui.element("div").classes("flex items-center gap-2"):
+                    ui.html(f'<span class="hb-room-id">{r.id}</span>')
+                    ui.html(f'<span class="hb-room-meta">{r.size}×{r.size}</span>')
+                    limit = f"{r.turn_limit_ms // 1000}с" if r.turn_limit_ms else "∞"
+                    ui.html(f'<span class="hb-room-meta">{limit}</span>')
+                ui.html(f'<span class="hb-room-host">создал {r.host_name}</span>')
+
+        async def join() -> None:
+            joined = await service.join_room(r.id, player)
+            if joined is None:
+                ui.notify("Комната уже занята", type="warning")
+            else:
+                ui.navigate.to(f"/game/{r.id}")
+
+        ui.button("Войти", on_click=join).props("unelevated no-caps dense") \
+            .classes("hb-btn").style("background:#1E2733;color:#E9EFF7")
+
+
+# ─────────────────────────── история ───────────────────────────
+
+def _history(service: GameService) -> None:
+    with ui.element("div").classes("hb-section-head"):
+        with ui.element("div"):
+            ui.html('<h2 class="hb-section-title">История партий</h2>')
+            ui.html('<p class="hb-section-sub">Только сетевые игры двух людей</p>')
+
+    games = service.history()
+    if not games:
+        ui.html('<div class="hb-empty">История пуста.<br>'
+                "Сыграйте сетевую партию — она появится здесь.</div>")
+        return
+
+    columns = [
+        {"name": "id", "label": "Партия", "field": "id", "align": "left"},
+        {"name": "players", "label": "Игроки", "field": "players", "align": "left"},
+        {"name": "score", "label": "Счёт", "field": "score", "align": "center"},
+        {"name": "winner", "label": "Итог", "field": "winner", "align": "center"},
+        {"name": "action", "label": "", "field": "id", "align": "right"},
+    ]
+    rows = []
+    for g in games:
+        b = g.players.get("B")
+        r = g.players.get("R")
+        w = g.result.winner
+        rows.append({
+            "id": g.game_id,
+            "players": f"{b.name if b else '—'} / {r.name if r else '—'}",
+            "score": f"{g.result.score2.B / 2:.1f} : {g.result.score2.R / 2:.1f}",
+            "winner": "ничья" if w == "draw" else ("чёрные" if w == "B" else "красные"),
+        })
+
+    table = ui.table(columns=columns, rows=rows, row_key="id").classes("hb-table") \
+        .props("flat dark separator=none")
+    table.add_slot("body-cell-action", """
+        <q-td :props="props" class="text-right">
+          <q-btn dense flat no-caps color="primary" icon="movie" label="Повтор"
+                 @click="$parent.$emit('replay', props.row.id)" />
+        </q-td>
+    """)
+    table.on("replay", lambda e: ui.navigate.to(f"/replay/{e.args}"))
+
+
+# ─────────────────────────── рейтинг ───────────────────────────
+
+def _ranking(service: GameService) -> None:
+    with ui.element("div").classes("hb-section-head"):
+        with ui.element("div"):
+            ui.html('<h2 class="hb-section-title">Рейтинг</h2>')
+            ui.html('<p class="hb-section-sub">Победа 3 · ничья 1 · поражение 0</p>')
+
+    rows_data = service.ranking()
+    if not rows_data:
+        ui.html('<div class="hb-empty">Рейтинг формируется по сетевым партиям.</div>')
+        return
+
+    columns = [
+        {"name": "place", "label": "#", "field": "place", "align": "center"},
+        {"name": "name", "label": "Игрок", "field": "name", "align": "left"},
+        {"name": "wins", "label": "Побед", "field": "wins", "align": "center"},
+        {"name": "draws", "label": "Ничьих", "field": "draws", "align": "center"},
+        {"name": "losses", "label": "Поражений", "field": "losses", "align": "center"},
+        {"name": "points", "label": "Очки", "field": "points", "align": "center"},
+    ]
+    rows = [
+        {
+            "place": i + 1,
+            "name": row.player.name,
+            "wins": row.wins,
+            "draws": row.draws,
+            "losses": row.losses,
+            "points": row.points,
+        }
+        for i, row in enumerate(rows_data)
+    ]
+    ui.table(columns=columns, rows=rows, row_key="name").classes("hb-table") \
+        .props("flat dark separator=none hide-bottom")
