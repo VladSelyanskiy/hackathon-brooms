@@ -606,6 +606,11 @@ class Service:
                 self.ai.choose_turn, snapshot, color, level
             )
         except Exception as exc:  # noqa: BLE001
+            # ИИ может обнаружить, что ходов нет — это конец партии,
+            # а не сбой. Отличаем по имени класса, чтобы не тянуть
+            # зависимость app -> ai.
+            if type(exc).__name__ == "NoMovesAvailable":
+                return await self._finish_no_moves(room_id)
             print(f"[app] исключение в ИИ: {exc}")
             return TurnResult(ok=False, error="internalError")
 
